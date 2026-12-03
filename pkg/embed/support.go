@@ -31,6 +31,7 @@ import (
 	p2pconstants "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requestcontrol/dataproducer/p2psource/constants"
 	sessionidconstants "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requestcontrol/dataproducer/sessionid/constants"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requestcontrol/screener/disaggregatedsetrollout"
+	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/filter/legacy"
 	filtersessionaffinity "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/filter/sessionaffinity"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/filter/utilization"
 	scoresessionaffinity "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/scorer/sessionaffinity"
@@ -72,6 +73,13 @@ var audited = map[string]bool{
 	// a pure function of the scraped metrics and the in-flight count: no clock, goroutine, draw or
 	// map walk (the hosting-lint baseline holds no entry under filter/utilization)
 	utilization.UtilizationFilterType: true,
+	// the llm-d "default" decision tree: pure functions of the scraped metrics (no clock, goroutine or map walk); the LoRA filter's one
+	// draw is the runtime's "lora-affinity-filter" stream
+	legacy.LowQueueFilterType:     true,
+	legacy.LeastQueueFilterType:   true,
+	legacy.LeastKVCacheFilterType: true,
+	legacy.LoraAffinityFilterType: true,
+	legacy.DecisionTreeFilterType: true,
 	// scorers
 	"queue-scorer":                 true,
 	"kv-cache-utilization-scorer":  true,

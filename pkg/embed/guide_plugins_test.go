@@ -481,3 +481,73 @@ func TestP2PSourceProducerIsRefusedByName(t *testing.T) {
 		t.Fatalf("want p2p-source-producer refused with a reason naming the P2P KV tier, got %v", err)
 	}
 }
+
+// decisionTreeConfig is the llm-d "default" EndpointPickerConfig of the llm-d-benchmark precise-prefix sweep: the GAIE decision tree of
+// low-queue, lora-affinity, least-queue and least-kv-cache filters, then a random pick.
+const decisionTreeConfig = `apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+plugins:
+- type: low-queue-filter
+  parameters:
+    threshold: 128
+- type: lora-affinity-filter
+  parameters:
+    threshold: 0.999
+- type: least-queue-filter
+- type: least-kv-cache-filter
+- type: decision-tree-filter
+  name: low-latency-filter
+  parameters:
+    current:
+      pluginRef: low-queue-filter
+    nextOnSuccess:
+      decisionTree:
+        current:
+          pluginRef: lora-affinity-filter
+        nextOnSuccessOrFailure:
+          decisionTree:
+            current:
+              pluginRef: least-queue-filter
+            nextOnSuccessOrFailure:
+              decisionTree:
+                current:
+                  pluginRef: least-kv-cache-filter
+    nextOnFailure:
+      decisionTree:
+        current:
+          pluginRef: least-queue-filter
+        nextOnSuccessOrFailure:
+          decisionTree:
+            current:
+              pluginRef: lora-affinity-filter
+            nextOnSuccessOrFailure:
+              decisionTree:
+                current:
+                  pluginRef: least-kv-cache-filter
+- type: random-picker
+  parameters:
+    maxNumOfEndpoints: 1
+- type: single-profile-handler
+schedulingProfiles:
+- name: default
+  plugins:
+  - pluginRef: low-latency-filter
+  - pluginRef: random-picker
+`
+
+// TestDecisionTreeConfigIsHostedAndRoutesByTheTree: the configuration builds (it was refused with "plugin type 'low-queue-filter' is not
+// registered") and the hosted router chooses as the tree says. With a queue within the threshold the least-queue range keeps the shortest
+// queue only; with every queue over it, the first range of the spread (200 to 400 over 3 endpoints: up to 266) keeps the first two.
+func TestDecisionTreeConfigIsHostedAndRoutesByTheTree(t *testing.T) {
+	under := map[string]int{"10.0.3.1": 0, "10.0.3.2": 3, "10.0.3.3": 600}
+	p := newRefPoolWithFlags(t, experimentalFlags, decisionTreeConfig, 0, 0, 3, under)
+	if got := chosen(p, 40); len(got) != 1 || got["10.0.3.1:8000"] != 40 {
+		t.Errorf("one queue is empty, one is 3 and one over the threshold: every request goes to the shortest queue, got %v", got)
+	}
+	over := map[string]int{"10.0.3.1": 200, "10.0.3.2": 210, "10.0.3.3": 400}
+	p = newRefPoolWithFlags(t, experimentalFlags, decisionTreeConfig, 0, 0, 3, over)
+	got := chosen(p, 80)
+	if got["10.0.3.3:8000"] != 0 || got["10.0.3.1:8000"] == 0 || got["10.0.3.2:8000"] == 0 {
+		t.Errorf("every queue is over the threshold: the two shorter queues share the requests and the longest gets none, got %v", got)
+	}
+}
