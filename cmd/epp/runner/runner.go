@@ -663,12 +663,13 @@ func (r *Runner) registerInTreePlugins() {
 	fwkplugin.Register(endpointattributefilter.EndpointAttributeFilterType, fwkplugin.StabilityAlpha, endpointattributefilter.EndpointAttributeFilterFactory)
 	fwkplugin.Register(topologyaffinityfilter.FilterType, fwkplugin.StabilityAlpha, topologyaffinityfilter.Factory)
 	fwkplugin.Register(utilizationfilter.UtilizationFilterType, fwkplugin.StabilityAlpha, utilizationfilter.Factory)
-	// the GAIE decision-tree filters of the llm-d "default" configuration, removed upstream in #1305 (see the package)
-	fwkplugin.Register(legacyfilter.LowQueueFilterType, fwkplugin.StabilityAlpha, legacyfilter.LowQueueFilterFactory)
-	fwkplugin.Register(legacyfilter.LeastQueueFilterType, fwkplugin.StabilityAlpha, legacyfilter.LeastQueueFilterFactory)
-	fwkplugin.Register(legacyfilter.LeastKVCacheFilterType, fwkplugin.StabilityAlpha, legacyfilter.LeastKVCacheFilterFactory)
-	fwkplugin.Register(legacyfilter.LoraAffinityFilterType, fwkplugin.StabilityAlpha, legacyfilter.LoraAffinityFilterFactory)
-	fwkplugin.RegisterWithPluginDependencies(legacyfilter.DecisionTreeFilterType, fwkplugin.StabilityAlpha, legacyfilter.DecisionTreeFilterFactory, legacyfilter.DecisionTreeConfigParser)
+	// the GAIE decision-tree filters of the llm-d "default" configuration, removed upstream in #1305 (see the package); Beta: they were
+	// the stack's default scheduling, so a configuration that names them runs without the experimental-plugins flag
+	fwkplugin.Register(legacyfilter.LowQueueFilterType, fwkplugin.StabilityBeta, legacyfilter.LowQueueFilterFactory)
+	fwkplugin.Register(legacyfilter.LeastQueueFilterType, fwkplugin.StabilityBeta, legacyfilter.LeastQueueFilterFactory)
+	fwkplugin.Register(legacyfilter.LeastKVCacheFilterType, fwkplugin.StabilityBeta, legacyfilter.LeastKVCacheFilterFactory)
+	fwkplugin.Register(legacyfilter.LoraAffinityFilterType, fwkplugin.StabilityBeta, legacyfilter.LoraAffinityFilterFactory)
+	fwkplugin.RegisterWithPluginDependencies(legacyfilter.DecisionTreeFilterType, fwkplugin.StabilityBeta, legacyfilter.DecisionTreeFilterFactory, legacyfilter.DecisionTreeConfigParser)
 
 	// extra scheduling scorers
 	// Beta
