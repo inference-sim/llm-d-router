@@ -174,9 +174,10 @@ func readerResources(t *testing.T) *resources {
 
 // fakeOf is the fake client the embedded router held over the manifests.
 func fakeOf(res *resources) client.Client {
-	objs := res.objects()
-	for i, o := range objs {
-		objs[i] = o.DeepCopyObject().(client.Object) // the fake client's tracker writes the resource version into what it is given
+	all := res.objects()
+	objs := make([]client.Object, 0, len(all))
+	for _, o := range all {
+		objs = append(objs, o.DeepCopyObject().(client.Object)) // the fake client's tracker writes the resource version into what it is given
 	}
 	return fake.NewClientBuilder().WithScheme(newScheme()).WithObjects(objs...).Build()
 }
@@ -247,18 +248,17 @@ func TestManifestReaderReturnsACopy(t *testing.T) {
 	}
 }
 
-// TestManifestReaderRefusesWhatItDoesNotServe: a kind, an option or a List the reconcilers do
+// TestManifestReaderRefusesWhatItDoesNotServe: a kind or a List the reconcilers do
 // not use is an error, never an empty or not-found answer.
 func TestManifestReaderRefusesWhatItDoesNotServe(t *testing.T) {
 	reader := newManifestReader(readerResources(t))
 	ctx := context.Background()
 	key := types.NamespacedName{Namespace: defaultNamespace, Name: "vllm"}
 	for name, err := range map[string]error{
-		"Get of a Pod":         reader.Get(ctx, key, &corev1.Pod{}),
-		"Get of a Node":        reader.Get(ctx, types.NamespacedName{Name: "n"}, &corev1.Node{}),
-		"Get with an option":   reader.Get(ctx, key, &giev1.InferencePool{}, &client.GetOptions{}),
-		"List of objectives":   reader.List(ctx, &apixv1.InferenceObjectiveList{}, client.InNamespace(defaultNamespace)),
-		"List with no options": reader.List(ctx, &giev1.InferencePoolList{}),
+		"Get of a Pod":       reader.Get(ctx, key, &corev1.Pod{}),
+		"Get of a Node":      reader.Get(ctx, types.NamespacedName{Name: "n"}, &corev1.Node{}),
+		"List of objectives": reader.List(ctx, &apixv1.InferenceObjectiveList{}, defaultNamespace),
+		"List of pools":      reader.List(ctx, &giev1.InferencePoolList{}, ""),
 	} {
 		if err == nil || apierrors.IsNotFound(err) {
 			t.Errorf("%s: error %v, want a refusal", name, err)

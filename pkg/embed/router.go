@@ -31,23 +31,22 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	giev1 "sigs.k8s.io/gateway-api-inference-extension/api/v1"
 
 	contract "github.com/llm-d/llm-d-router/blisembed"
 
 	"github.com/llm-d/llm-d-router/apix/v1alpha2"
-	"github.com/llm-d/llm-d-router/cmd/epp/runner"
 	"github.com/llm-d/llm-d-router/pkg/common"
 	"github.com/llm-d/llm-d-router/pkg/common/hosting"
-	"github.com/llm-d/llm-d-router/pkg/epp/controller"
 	"github.com/llm-d/llm-d-router/pkg/epp/datalayer"
 	fcregistry "github.com/llm-d/llm-d-router/pkg/epp/flowcontrol/registry"
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requestcontrol/dataproducer/preciseprefixcache"
 	"github.com/llm-d/llm-d-router/pkg/epp/handlers"
-	runserver "github.com/llm-d/llm-d-router/pkg/epp/server"
+	"github.com/llm-d/llm-d-router/pkg/epp/reconcilers"
+	runserver "github.com/llm-d/llm-d-router/pkg/epp/server/options"
+	"github.com/llm-d/llm-d-router/pkg/epp/startup"
 	podutil "github.com/llm-d/llm-d-router/pkg/epp/util/pod"
 	poolutil "github.com/llm-d/llm-d-router/pkg/epp/util/pool"
 )
@@ -77,7 +76,7 @@ type Router struct {
 	flowControl  contract.FlowControl
 	idleSkip     bool
 
-	emb      *runner.Embedded
+	emb      *startup.Embedded
 	server   *handlers.StreamingServer
 	kvIngest []*preciseprefixcache.Producer // in name order
 	podGuard []podGuard                     // in name order
@@ -87,7 +86,7 @@ type Router struct {
 	stopped   bool
 }
 
-// New builds a router on rt from cfg: the router's own startup path (runner.Embed) over the
+// New builds a router on rt from cfg: the router's own startup path (startup.Embed) over the
 // deployment's EPP flags, EndpointPickerConfig and manifests. It is a blisembed
 // embed.Constructor. Its steps, each of which may refuse the configuration:
 //
@@ -159,9 +158,9 @@ func New(ctx context.Context, rt contract.Runtime, cfg contract.Config) (contrac
 func (r *Router) build(opts *runserver.Options, pool *datalayer.EndpointPool, gknn common.GKNN, res *resources,
 	p policy, logger logr.Logger) error {
 	embedMu.Lock()
-	ctrl.SetLogger(logger)
+	log.SetLogger(logger)
 	var restore func()
-	emb, err := runner.Embed(r.ctx, runner.EmbedOptions{Options: opts, Pool: pool, AfterRegister: func() error {
+	emb, err := startup.Embed(r.ctx, startup.EmbedOptions{Options: opts, Pool: pool, AfterRegister: func() error {
 		restore = p.refuseFactories()
 		return nil
 	}})
@@ -233,23 +232,23 @@ func resolvePool(o *runserver.Options, res *resources) (*datalayer.EndpointPool,
 // as the Kubernetes controllers do at startup.
 func (r *Router) reconcileResources(gknn common.GKNN, res *resources) error {
 	reader := newManifestReader(res)
-	objRec := &controller.InferenceObjectiveReconciler{
+	objRec := &reconcilers.Objective{
 		Reader: reader, Datastore: r.emb.Datastore, PoolGKNN: gknn,
 		PriorityBandControlPlane: r.emb.ControlPlane, PrimaryV1: true,
 		// As the runner discovers from the API server: the installed CRD serves both versions.
 		WatchV1Alpha2: res.served[schema.GroupVersion(v1alpha2.GroupVersion).WithKind("InferenceObjective")],
 	}
-	rwRec := &controller.InferenceModelRewriteReconciler{Reader: reader, Datastore: r.emb.Datastore, PoolGKNN: gknn}
+	rwRec := &reconcilers.ModelRewrite{Reader: reader, Datastore: r.emb.Datastore, PoolGKNN: gknn}
 	for _, o := range res.objects() {
-		req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}}
+		req := types.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}
 		var err error
 		switch o.(type) {
 		case *corev1.Node, *giev1.InferencePool:
 			// The objective and rewrite reconcilers do not reconcile them.
 		case *v1alpha2.InferenceModelRewrite:
-			_, err = rwRec.Reconcile(r.ctx, req)
+			err = rwRec.Reconcile(r.ctx, req)
 		default:
-			_, err = objRec.Reconcile(r.ctx, req)
+			err = objRec.Reconcile(r.ctx, req)
 		}
 		if err != nil {
 			return fmt.Errorf("reconciling %s/%s: %w", o.GetNamespace(), o.GetName(), err)
@@ -261,7 +260,7 @@ func (r *Router) reconcileResources(gknn common.GKNN, res *resources) error {
 // flowControl is how long the router can hold a request: the largest bounded queue-wait budget
 // (the controller's default and no-endpoint budgets, every band's own) and the expiry sweep. An
 // unbounded budget (an explicit zero) is left out: no router timer releases a request under it.
-func flowControl(emb *runner.Embedded) contract.FlowControl {
+func flowControl(emb *startup.Embedded) contract.FlowControl {
 	if !emb.FlowControlEnabled() || emb.Config == nil || emb.Config.FlowControlConfig == nil {
 		return contract.FlowControl{}
 	}
@@ -296,7 +295,7 @@ func flowControl(emb *runner.Embedded) contract.FlowControl {
 // idleSkippable reports whether every background loop's effect over an idle period is what its
 // last ticks produce. A data source polling at its own cadence counts base ticks, and the
 // soft-reflective-ceiling policy counts dispatch cycles in a regime an idle pool can be in.
-func idleSkippable(emb *runner.Embedded) bool {
+func idleSkippable(emb *startup.Embedded) bool {
 	if emb.Config != nil && emb.Config.DataConfig != nil {
 		for _, src := range emb.Config.DataConfig.Sources {
 			if disp, ok := src.Plugin.(fwkdl.PollingDispatcher); ok && disp.Interval() > 0 {

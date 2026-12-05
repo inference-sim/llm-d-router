@@ -33,7 +33,7 @@ import (
 
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
-	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	logutil "github.com/llm-d/llm-d-router/pkg/common/observability/logging"
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
@@ -207,7 +207,7 @@ func gobDecode(data []byte, prototype any) (any, error) {
 // set publishes this replica's value and prepares the peer aggregate returned
 // by get.
 func (s *RedisSyncer) set(ctx context.Context, key fwkdl.StateKey, endpointID string, value any, aggregate func([]any) any) error {
-	logger := ctrl.LoggerFrom(ctx)
+	logger := log.FromContext(ctx)
 	now := time.Now()
 
 	data, err := encodeValue(value)

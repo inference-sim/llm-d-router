@@ -19,16 +19,20 @@ package datalayer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 
+	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/llm-d/llm-d-router/pkg/common/observability/logging"
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
+	"github.com/llm-d/llm-d-router/pkg/epp/metrics"
 )
 
 // NotifyHosted delivers a Kubernetes object notification that a host produced to the
 // notification sources of the object's kind and to their extractors, by the path a watch takes
-// (notificationReconciler.dispatch).
+// (DispatchNotification).
 //
 // A router that runs in a process of its own binds each notification source to a
 // controller-runtime watch in Start. An embedded router never calls Start, so nothing delivers
@@ -53,10 +57,38 @@ func (r *Runtime) NotifyHosted(ctx context.Context, gvk schema.GroupVersionKind,
 				extractors = append(extractors, e.(fwkdl.NotificationExtractor))
 			}
 		}
-		rec := &notificationReconciler{src: src, extractors: extractors, gvk: gvk, log: r.logger}
-		if err := rec.dispatch(ctx, r.logger, &event); err != nil {
+		if err := DispatchNotification(ctx, r.logger, src, extractors, &event); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// DispatchNotification delivers one notification event to its source and then to each of the
+// source's extractors, recovering extractor panics. A Kubernetes watch (package k8sbind) and a
+// host that produces the notifications itself (NotifyHosted) deliver through it.
+func DispatchNotification(ctx context.Context, log logr.Logger, src fwkdl.NotificationSource, extractors []fwkdl.NotificationExtractor, event *fwkdl.NotificationEvent) error {
+	log.V(logging.TRACE).Info("processing notification", "eventType", event.Type)
+
+	processed, err := src.Notify(ctx, *event)
+	if err != nil {
+		log.Error(err, "notifier failed to process event")
+		return err
+	}
+	if processed == nil {
+		return nil
+	}
+
+	var extractErrors []error
+	for _, ext := range extractors {
+		if err := RunRecoveredExtractor(log, src.TypedName().Type, ext.TypedName().Type, func() error {
+			return ext.Extract(ctx, *processed)
+		}); err != nil {
+			metrics.RecordDataLayerExtractError(src.TypedName().Type, ext.TypedName().Type)
+			log.Error(err, "extractor failed", "extractor", ext.TypedName())
+			extractErrors = append(extractErrors, fmt.Errorf("extractor %s failed: %w", ext.TypedName(), err))
+		}
+	}
+
+	return errors.Join(extractErrors...)
 }

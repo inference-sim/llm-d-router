@@ -15,7 +15,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package server
+package options
 
 import (
 	"crypto/tls"
@@ -25,10 +25,11 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/client-go/tools/leaderelection"
+
 	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
-	ctrl "sigs.k8s.io/controller-runtime"
 
 	metricsutil "github.com/llm-d/llm-d-router/pkg/common/observability/metrics"
 )
@@ -786,32 +787,10 @@ func TestLeaderElectionFlags(t *testing.T) {
 	}
 }
 
-func TestLeaderElectionOverride(t *testing.T) {
-	opts := NewOptions()
-	opts.LeaseName = "epp-replacement"
-	opts.LeaseDuration, opts.RenewDeadline, opts.RetryPeriod = 40*time.Second, 30*time.Second, 3*time.Second
-
-	enabled := ctrl.Options{LeaderElection: true, LeaderElectionID: "epp-ns-pool.llm-d.ai"}
-	opts.LeaderElectionOverride()(&enabled)
-	if enabled.LeaderElectionID != "epp-replacement" {
-		t.Errorf("LeaderElectionID = %q, want %q", enabled.LeaderElectionID, "epp-replacement")
-	}
-	if enabled.LeaseDuration == nil || *enabled.LeaseDuration != 40*time.Second ||
-		enabled.RenewDeadline == nil || *enabled.RenewDeadline != 30*time.Second ||
-		enabled.RetryPeriod == nil || *enabled.RetryPeriod != 3*time.Second {
-		t.Errorf("lease timings not applied: %v %v %v", enabled.LeaseDuration, enabled.RenewDeadline, enabled.RetryPeriod)
-	}
-
-	opts.LeaseName = ""
-	derived := ctrl.Options{LeaderElection: true, LeaderElectionID: "epp-ns-pool.llm-d.ai"}
-	opts.LeaderElectionOverride()(&derived)
-	if derived.LeaderElectionID != "epp-ns-pool.llm-d.ai" {
-		t.Errorf("empty lease name changed LeaderElectionID to %q", derived.LeaderElectionID)
-	}
-
-	disabled := ctrl.Options{}
-	opts.LeaderElectionOverride()(&disabled)
-	if disabled.LeaseDuration != nil || disabled.LeaderElectionID != "" {
-		t.Errorf("override changed manager options with leader election disabled: %+v", disabled)
+// The package keeps its own copy of client-go's jitter factor so that it need not import
+// client-go; this test keeps the copy equal to the original.
+func TestJitterFactorMatchesClientGo(t *testing.T) {
+	if leaderElectionJitterFactor != leaderelection.JitterFactor {
+		t.Fatalf("leaderElectionJitterFactor = %v, client-go leaderelection.JitterFactor = %v", leaderElectionJitterFactor, leaderelection.JitterFactor)
 	}
 }
