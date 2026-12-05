@@ -21,6 +21,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datastore/k8sreader"
+
 	"k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -67,7 +69,7 @@ func (c *InferencePoolReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	}
 
 	endpointPool := poolutil.InferencePoolToEndpointPool(pool)
-	if err := c.Datastore.PoolSet(ctx, c.Reader, endpointPool); err != nil {
+	if err := c.Datastore.PoolSet(ctx, k8sreader.Of(c.Reader), endpointPool); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to update datastore - %w", err)
 	}
 

@@ -32,7 +32,6 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	apixv1 "github.com/llm-d/llm-d-router/apix/v1"
@@ -67,7 +66,7 @@ type Datastore interface {
 	// PoolSet sets the given pool in datastore. If the given pool has different label selector than the previous pool
 	// that was stored, the function triggers a resync of the pods to keep the datastore updated. If the given pool
 	// is nil, this call triggers the datastore.Clear() function.
-	PoolSet(ctx context.Context, reader client.Reader, endpointPool *datalayer.EndpointPool) error
+	PoolSet(ctx context.Context, reader PodReader, endpointPool *datalayer.EndpointPool) error
 	PoolGet() (*datalayer.EndpointPool, error)
 	PoolHasSynced() bool
 	PoolLabelsMatch(podLabels map[string]string) bool
@@ -165,8 +164,15 @@ func (ds *datastore) Clear() {
 	ds.pods.Clear()
 }
 
+// PodReader lists the pods of a namespace that match a label selector. The deployed router reads
+// them through a Kubernetes client (package k8sreader); a router hosted in a simulator never lists
+// pods, because it is handed the pool's endpoints (WithEndpointPool).
+type PodReader interface {
+	ListPods(ctx context.Context, namespace string, selector labels.Selector) ([]corev1.Pod, error)
+}
+
 // /// Pool APIs ///
-func (ds *datastore) PoolSet(ctx context.Context, reader client.Reader, endpointPool *datalayer.EndpointPool) error {
+func (ds *datastore) PoolSet(ctx context.Context, reader PodReader, endpointPool *datalayer.EndpointPool) error {
 	if endpointPool == nil {
 		ds.Clear()
 		return nil
@@ -455,13 +461,10 @@ func (ds *datastore) upsertEndpoint(ctx context.Context, meta *fwkdl.EndpointMet
 	}
 }
 
-func (ds *datastore) podResyncAll(ctx context.Context, reader client.Reader) error {
+func (ds *datastore) podResyncAll(ctx context.Context, reader PodReader) error {
 	logger := log.FromContext(ctx)
-	podList := &corev1.PodList{}
-	if err := reader.List(ctx, podList, &client.ListOptions{
-		LabelSelector: ds.pool.Selector,
-		Namespace:     ds.pool.Namespace,
-	}); err != nil {
+	pods, err := reader.ListPods(ctx, ds.pool.Namespace, ds.pool.Selector)
+	if err != nil {
 		return fmt.Errorf("failed to list pods - %w", err)
 	}
 
@@ -469,7 +472,7 @@ func (ds *datastore) podResyncAll(ctx context.Context, reader client.Reader) err
 	// This ensures orphaned rank endpoints are removed when targetPorts shrinks.
 	activeEndpoints := sets.New[types.NamespacedName]()
 	var errs []error
-	for _, pod := range podList.Items {
+	for _, pod := range pods {
 		if !podutil.IsPodReady(&pod) {
 			continue
 		}

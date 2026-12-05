@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datastore/k8sreader"
+
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	pb "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"google.golang.org/grpc"
@@ -77,7 +79,7 @@ func PrepareForTestStreamingServer(t *testing.T, objectives []*apixv1.InferenceO
 		Build()
 	pool := testutil.MakeInferencePool(poolName).Namespace(namespace).ObjRef()
 	pool.Spec.TargetPorts = []v1.Port{{Number: v1.PortNumber(poolPort)}}
-	_ = ds.PoolSet(context.Background(), fakeClient, poolutil.InferencePoolToEndpointPool(pool))
+	_ = ds.PoolSet(context.Background(), k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(pool))
 
 	return ctx, cancel, ds
 }

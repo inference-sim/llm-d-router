@@ -32,7 +32,6 @@ import (
 	latencypredictor "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requestcontrol/dataproducer/predictedlatency/latencypredictorclient"
 	"golang.org/x/time/rate"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	errcommon "github.com/llm-d/llm-d-router/pkg/common/error"
@@ -341,7 +340,7 @@ func NewPredictedLatency(name string, config Config, predictor latencypredictor.
 }
 
 func startPredictor(handle plugin.Handle) (latencypredictor.PredictorInterface, error) {
-	predictor := latencypredictor.New(latencypredictor.ConfigFromEnv(), ctrl.Log.WithName("latency-predictor-producer"))
+	predictor := latencypredictor.New(latencypredictor.ConfigFromEnv(), log.Log.WithName("latency-predictor-producer"))
 	if err := predictor.Start(handle.Context()); err != nil {
 		return nil, fmt.Errorf("failed to start latency predictor: %w", err)
 	}

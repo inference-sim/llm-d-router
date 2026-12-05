@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datastore/k8sreader"
+
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	corev1 "k8s.io/api/core/v1"
@@ -202,7 +204,7 @@ func TestPodReconciler(t *testing.T) {
 
 				// Configure the initial state of the datastore.
 				store := datastore.NewDatastore(t.Context(), epf)
-				_ = store.PoolSet(t.Context(), fakeClient, pool.InferencePoolToEndpointPool(test.pool))
+				_ = store.PoolSet(t.Context(), k8sreader.Of(fakeClient), pool.InferencePoolToEndpointPool(test.pool))
 				for _, pod := range test.existingPods {
 					_ = store.PodUpdateOrAddIfNotExist(t.Context(), pod)
 				}
@@ -256,7 +258,7 @@ func TestPodReconciler_ErrorsOnRegistrationDrop(t *testing.T) {
 	store := datastore.NewDatastore(t.Context(), &datalayer.FakeEndpointFactory{
 		NewEndpointFn: func(_ context.Context, _ *fwkdl.EndpointMetadata) fwkdl.Endpoint { return nil },
 	})
-	_ = store.PoolSet(t.Context(), fakeClient, pool.InferencePoolToEndpointPool(testPool))
+	_ = store.PoolSet(t.Context(), k8sreader.Of(fakeClient), pool.InferencePoolToEndpointPool(testPool))
 
 	podReconciler := &PodReconciler{Reader: fakeClient, Datastore: store}
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: incomingPod.Name, Namespace: incomingPod.Namespace}}

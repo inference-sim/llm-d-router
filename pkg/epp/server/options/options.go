@@ -15,11 +15,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package server
+package options
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"math"
@@ -32,15 +31,24 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/client-go/tools/leaderelection"
-	ctrl "sigs.k8s.io/controller-runtime"
-	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/llm-d/llm-d-router/pkg/common/observability/logging"
 	metricsutil "github.com/llm-d/llm-d-router/pkg/common/observability/metrics"
 	"github.com/llm-d/llm-d-router/pkg/common/routing"
 	fwkplugin "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/plugin"
 )
+
+// leaderElectionJitterFactor is client-go leaderelection.JitterFactor, which the leader elector
+// multiplies the retry period by; the server package tests keep the two equal.
+const leaderElectionJitterFactor = 1.2
+
+// HAPopulateNonLeaderDatastoreFeatureGate runs the datastore reconcilers on
+// non-leader replicas so their datastore stays populated. Non-leaders still fail
+// their readiness/ext_proc health check (they are not advertised); this only lets
+// a request that reaches a standby be routed instead of returning 503. Enabled by
+// default; disable via the featureGates config with "haPopulateNonLeaderDatastore=false".
+const HAPopulateNonLeaderDatastoreFeatureGate = "haPopulateNonLeaderDatastore"
 
 const (
 	DefaultGrpcPort      = 9002
@@ -376,39 +384,7 @@ var (
 	errMetricsClientCARequiresCertDir = errors.New(`"metrics-client-ca-file" requires "metrics-cert-dir"`)
 	errMetricsTLSWithoutAuth          = errors.New(`"metrics-cert-dir" enables metrics TLS without authentication; set "metrics-client-ca-file" or "metrics-endpoint-auth"`)
 	errMetricsCertUnreadable          = errors.New("metrics TLS: cert file unreadable")
-	errReadMetricsClientCA            = errors.New("reading metrics client CA")
-	errNoValidMetricsCA               = errors.New("no valid CA certs in metrics client CA file")
 )
-
-// ConfigureMetricsTLS enables TLS, and optional client mTLS, on the metrics server.
-func ConfigureMetricsTLS(opts *Options, mo *metricsserver.Options) error {
-	if opts.MetricsCertDir == "" && opts.MetricsClientCAFile == "" {
-		return nil
-	}
-	mo.SecureServing = true
-	if opts.MetricsCertDir != "" {
-		mo.CertDir = opts.MetricsCertDir
-	}
-	var clientCAs *x509.CertPool
-	if opts.MetricsClientCAFile != "" {
-		caPEM, err := os.ReadFile(opts.MetricsClientCAFile)
-		if err != nil {
-			return fmt.Errorf("%w %s: %v", errReadMetricsClientCA, opts.MetricsClientCAFile, err)
-		}
-		clientCAs = x509.NewCertPool()
-		if !clientCAs.AppendCertsFromPEM(caPEM) {
-			return fmt.Errorf("%w: %s", errNoValidMetricsCA, opts.MetricsClientCAFile)
-		}
-	}
-	mo.TLSOpts = append(mo.TLSOpts, func(c *tls.Config) {
-		c.MinVersion = tls.VersionTLS12
-		if clientCAs != nil {
-			c.ClientCAs = clientCAs
-			c.ClientAuth = tls.RequireAndVerifyClientCert
-		}
-	})
-	return nil
-}
 
 func (opts *Options) Validate() error {
 	if (opts.PoolName != "" && opts.EndpointSelector != nil) || (opts.PoolName == "" && opts.EndpointSelector == nil) {
@@ -437,7 +413,7 @@ func (opts *Options) Validate() error {
 	}
 
 	if opts.RefreshMetricsInterval < MinRefreshMetricsInterval {
-		ctrl.Log.WithName("options").Info("Warning: refresh-metrics-interval below minimum, clamped",
+		log.Log.WithName("options").Info("Warning: refresh-metrics-interval below minimum, clamped",
 			"requested", opts.RefreshMetricsInterval, "effective", MinRefreshMetricsInterval)
 		opts.RefreshMetricsInterval = MinRefreshMetricsInterval
 	}
@@ -446,9 +422,9 @@ func (opts *Options) Validate() error {
 		if opts.RetryPeriod <= 0 {
 			return fmt.Errorf("ha-retry-period must be positive, got %s", opts.RetryPeriod)
 		}
-		if opts.RenewDeadline <= time.Duration(leaderelection.JitterFactor*float64(opts.RetryPeriod)) {
+		if opts.RenewDeadline <= time.Duration(leaderElectionJitterFactor*float64(opts.RetryPeriod)) {
 			return fmt.Errorf("ha-renew-deadline (%s) must be greater than %.1f x ha-retry-period (%s)",
-				opts.RenewDeadline, leaderelection.JitterFactor, opts.RetryPeriod)
+				opts.RenewDeadline, leaderElectionJitterFactor, opts.RetryPeriod)
 		}
 		if opts.LeaseDuration <= opts.RenewDeadline {
 			return fmt.Errorf("ha-lease-duration (%s) must be greater than ha-renew-deadline (%s)",
@@ -552,19 +528,4 @@ func parseCipherSuites(names []string) ([]uint16, error) {
 		ids = append(ids, id)
 	}
 	return ids, nil
-}
-
-// LeaderElectionOverride returns a controller manager option override that applies the lease
-// name and timings. It is a no-op on the manager options when leader election is disabled.
-func (opts *Options) LeaderElectionOverride() func(*ctrl.Options) {
-	return func(o *ctrl.Options) {
-		if !o.LeaderElection {
-			return
-		}
-		if opts.LeaseName != "" {
-			o.LeaderElectionID = opts.LeaseName
-		}
-		leaseDuration, renewDeadline, retryPeriod := opts.LeaseDuration, opts.RenewDeadline, opts.RetryPeriod
-		o.LeaseDuration, o.RenewDeadline, o.RetryPeriod = &leaseDuration, &renewDeadline, &retryPeriod
-	}
 }

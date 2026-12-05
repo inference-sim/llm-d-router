@@ -15,12 +15,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package datalayer
+package k8sbind
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/go-logr/logr"
@@ -38,9 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	"github.com/llm-d/llm-d-router/pkg/common/observability/logging"
+	"github.com/llm-d/llm-d-router/pkg/epp/datalayer"
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
-	"github.com/llm-d/llm-d-router/pkg/epp/metrics"
 )
 
 // BindNotificationSource registers a watcher/reconciler for the source's GVK.
@@ -49,6 +46,16 @@ import (
 func BindNotificationSource(src fwkdl.NotificationSource, extractors []fwkdl.NotificationExtractor, mgr ctrl.Manager) error {
 	_, err := bindNotificationSource(src, extractors, mgr)
 	return err
+}
+
+// New returns the datalayer.NotificationBinder that binds notification sources to mgr's watches,
+// for datalayer.Runtime.Start.
+func New(mgr ctrl.Manager) datalayer.NotificationBinder { return binder{mgr} }
+
+type binder struct{ mgr ctrl.Manager }
+
+func (b binder) Bind(src fwkdl.NotificationSource, extractors []fwkdl.NotificationExtractor) (datalayer.InitialSync, error) {
+	return bindNotificationSource(src, extractors, b.mgr)
 }
 
 func bindNotificationSource(src fwkdl.NotificationSource, extractors []fwkdl.NotificationExtractor, mgr ctrl.Manager) (*notificationInitialSync, error) {
@@ -130,9 +137,12 @@ func newNotificationInitialSync(sourceName string) *notificationInitialSync {
 	}
 }
 
-// hasSynced reports whether the Kind source delivered its complete initial list
+// Name is the notification source's name.
+func (s *notificationInitialSync) Name() string { return s.tracker.Name() }
+
+// HasSynced reports whether the Kind source delivered its complete initial list
 // and Reconcile successfully dispatched every key from an IsInInitialList event.
-func (s *notificationInitialSync) hasSynced() bool {
+func (s *notificationInitialSync) HasSynced() bool {
 	return s.tracker.HasSynced()
 }
 
@@ -188,27 +198,5 @@ func (rn *notificationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 }
 
 func (rn *notificationReconciler) dispatch(ctx context.Context, log logr.Logger, event *fwkdl.NotificationEvent) error {
-	log.V(logging.TRACE).Info("processing notification", "eventType", event.Type)
-
-	processed, err := rn.src.Notify(ctx, *event)
-	if err != nil {
-		log.Error(err, "notifier failed to process event")
-		return err
-	}
-	if processed == nil {
-		return nil
-	}
-
-	var extractErrors []error
-	for _, ext := range rn.extractors {
-		if err := runRecoveredExtractor(log, rn.src.TypedName().Type, ext.TypedName().Type, func() error {
-			return ext.Extract(ctx, *processed)
-		}); err != nil {
-			metrics.RecordDataLayerExtractError(rn.src.TypedName().Type, ext.TypedName().Type)
-			log.Error(err, "extractor failed", "extractor", ext.TypedName())
-			extractErrors = append(extractErrors, fmt.Errorf("extractor %s failed: %w", ext.TypedName(), err))
-		}
-	}
-
-	return errors.Join(extractErrors...)
+	return datalayer.DispatchNotification(ctx, log, rn.src, rn.extractors, event)
 }
