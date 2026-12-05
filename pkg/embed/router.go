@@ -29,12 +29,9 @@ import (
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	giev1 "sigs.k8s.io/gateway-api-inference-extension/api/v1"
 
@@ -51,6 +48,7 @@ import (
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requestcontrol/dataproducer/preciseprefixcache"
 	"github.com/llm-d/llm-d-router/pkg/epp/handlers"
 	runserver "github.com/llm-d/llm-d-router/pkg/epp/server"
+	podutil "github.com/llm-d/llm-d-router/pkg/epp/util/pod"
 	poolutil "github.com/llm-d/llm-d-router/pkg/epp/util/pool"
 )
 
@@ -81,8 +79,6 @@ type Router struct {
 
 	emb      *runner.Embedded
 	server   *handlers.StreamingServer
-	kube     client.Client
-	pods     *controller.PodReconciler
 	kvIngest []*preciseprefixcache.Producer // in name order
 	podGuard []podGuard                     // in name order
 
@@ -153,7 +149,7 @@ func New(ctx context.Context, rt contract.Runtime, cfg contract.Config) (contrac
 	hrt, stopping := adaptRuntime(rt)
 	r.stopping = stopping
 	r.ctx, r.cancel = context.WithCancel(hosting.Into(log.IntoContext(ctx, logger), hrt))
-	if err := r.build(flags.opts, pool, gknn, res, scheme, policy{allow: cfg.Allow}, logger); err != nil {
+	if err := r.build(flags.opts, pool, gknn, res, policy{allow: cfg.Allow}, logger); err != nil {
 		r.Stop()
 		return nil, err
 	}
@@ -161,7 +157,7 @@ func New(ctx context.Context, rt contract.Runtime, cfg contract.Config) (contrac
 }
 
 func (r *Router) build(opts *runserver.Options, pool *datalayer.EndpointPool, gknn common.GKNN, res *resources,
-	scheme *runtime.Scheme, p policy, logger logr.Logger) error {
+	p policy, logger logr.Logger) error {
 	embedMu.Lock()
 	ctrl.SetLogger(logger)
 	var restore func()
@@ -187,11 +183,8 @@ func (r *Router) build(opts *runserver.Options, pool *datalayer.EndpointPool, gk
 	r.server = handlers.NewStreamingServer(emb.Datastore, emb.Director, emb.Parsers, 0)
 	r.server.SetResponders(nil)
 
-	objs := res.objects()
-	r.kube = fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
-	r.pods = &controller.PodReconciler{Reader: r.kube, Datastore: emb.Datastore}
 	if opts.PoolName != "" {
-		return r.reconcileResources(gknn, res, objs)
+		return r.reconcileResources(gknn, res)
 	}
 	return nil
 }
@@ -238,15 +231,16 @@ func resolvePool(o *runserver.Options, res *resources) (*datalayer.EndpointPool,
 
 // reconcileResources runs the router's own objective and rewrite reconcilers over the manifests,
 // as the Kubernetes controllers do at startup.
-func (r *Router) reconcileResources(gknn common.GKNN, res *resources, objs []client.Object) error {
+func (r *Router) reconcileResources(gknn common.GKNN, res *resources) error {
+	reader := newManifestReader(res)
 	objRec := &controller.InferenceObjectiveReconciler{
-		Reader: r.kube, Datastore: r.emb.Datastore, PoolGKNN: gknn,
+		Reader: reader, Datastore: r.emb.Datastore, PoolGKNN: gknn,
 		PriorityBandControlPlane: r.emb.ControlPlane, PrimaryV1: true,
 		// As the runner discovers from the API server: the installed CRD serves both versions.
 		WatchV1Alpha2: res.served[schema.GroupVersion(v1alpha2.GroupVersion).WithKind("InferenceObjective")],
 	}
-	rwRec := &controller.InferenceModelRewriteReconciler{Reader: r.kube, Datastore: r.emb.Datastore, PoolGKNN: gknn}
-	for _, o := range objs {
+	rwRec := &controller.InferenceModelRewriteReconciler{Reader: reader, Datastore: r.emb.Datastore, PoolGKNN: gknn}
+	for _, o := range res.objects() {
 		req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}}
 		var err error
 		switch o.(type) {
@@ -352,9 +346,6 @@ func (r *Router) SetEndpoint(ep contract.Endpoint, ready bool) error {
 			Status: corev1.PodStatus{PodIP: ep.IP, HostIP: ep.IP, Phase: corev1.PodRunning,
 				Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: status}}},
 		}
-		if err := r.kube.Create(r.ctx, pod); err != nil {
-			return fmt.Errorf("create pod %s: %w", ep.Name, err)
-		}
 		r.endpoints[ep.Name] = pod
 		if err := r.notifyPod(fwkdl.EventAddOrUpdate, pod); err != nil {
 			return err
@@ -370,17 +361,10 @@ func (r *Router) SetEndpoint(ep contract.Endpoint, ready bool) error {
 	if metaChanged {
 		pod.Labels = maps.Clone(ep.Labels)
 		pod.Spec.NodeName = ep.NodeName
-		if err := r.kube.Update(r.ctx, pod); err != nil {
-			return fmt.Errorf("update pod %s: %w", ep.Name, err)
-		}
 	}
 	if statusChanged {
 		pod.Status.PodIP, pod.Status.HostIP = ep.IP, ep.IP
 		pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: status}}
-		// Readiness is pod status, a subresource: a plain Update does not change it.
-		if err := r.kube.Status().Update(r.ctx, pod); err != nil {
-			return fmt.Errorf("update pod status %s: %w", ep.Name, err)
-		}
 	}
 	if err := r.notifyPod(fwkdl.EventAddOrUpdate, pod); err != nil {
 		return err
@@ -392,14 +376,24 @@ func podReady(pod *corev1.Pod, status corev1.ConditionStatus) bool {
 	return len(pod.Status.Conditions) == 1 && pod.Status.Conditions[0].Type == corev1.PodReady && pod.Status.Conditions[0].Status == status
 }
 
-// reconcilePod runs the router's pod reconciler on pod, if the pool selects it or selected it.
+// reconcilePod makes the datastore calls the router's pod reconciler (controller.PodReconciler)
+// makes for pod, if the pool selects it or selected it: a pod that is gone (RemoveEndpoint
+// deleted it from r.endpoints), not ready or no longer selected is deleted from the datastore,
+// and any other is added or updated from a copy, as the reconciler's Get returns one.
 func (r *Router) reconcilePod(pod *corev1.Pod, matched bool) error {
-	if !matched && !r.emb.Datastore.PoolLabelsMatch(pod.Labels) {
+	ds := r.emb.Datastore
+	if !matched && !ds.PoolLabelsMatch(pod.Labels) {
 		return nil
 	}
-	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: pod.Namespace, Name: pod.Name}}
-	if _, err := r.pods.Reconcile(r.ctx, req); err != nil {
-		return fmt.Errorf("reconcile pod %s: %w", pod.Name, err)
+	if !ds.PoolHasSynced() {
+		return nil
+	}
+	if _, exists := r.endpoints[pod.Name]; !exists || !podutil.IsPodReady(pod) || !ds.PoolLabelsMatch(pod.Labels) {
+		ds.PodDelete(pod.Name)
+		return nil
+	}
+	if err := ds.PodUpdateOrAddIfNotExist(r.ctx, pod.DeepCopy()); err != nil {
+		return fmt.Errorf("reconcile pod %s: failed to update datastore for pod %s/%s - %w", pod.Name, pod.Namespace, pod.Name, err)
 	}
 	return nil
 }
@@ -412,9 +406,6 @@ func (r *Router) RemoveEndpoint(name string) error {
 	}
 	delete(r.endpoints, name)
 	matched := r.emb.Datastore.PoolLabelsMatch(pod.Labels)
-	if err := r.kube.Delete(r.ctx, pod); err != nil {
-		return fmt.Errorf("delete pod %s: %w", name, err)
-	}
 	if err := r.reconcilePod(pod, matched); err != nil {
 		return err
 	}
