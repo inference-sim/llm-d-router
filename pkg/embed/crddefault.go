@@ -27,7 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// isNonNullalbeNull returns true if the item is nil AND it's nullable
+// isNonNullableNull returns true if the item is nil AND it is not nullable
 func isNonNullableNull(x interface{}, s *structuralschema.Structural) bool {
 	return x == nil && s != nil && !s.Nullable
 }
