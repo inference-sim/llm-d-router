@@ -32,12 +32,12 @@ import (
 	"os"
 	"time"
 
-	ctrlmetrics "github.com/llm-d/llm-d-router/pkg/common/observability/registry"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	configapiv1 "github.com/llm-d/llm-d-router/apix/config/v1"
 	"github.com/llm-d/llm-d-router/pkg/common/hosting"
+	"github.com/llm-d/llm-d-router/pkg/common/observability/registry"
 	"github.com/llm-d/llm-d-router/pkg/epp/config"
 	"github.com/llm-d/llm-d-router/pkg/epp/config/loader"
 	"github.com/llm-d/llm-d-router/pkg/epp/datalayer"
@@ -436,7 +436,7 @@ func (r *Core) ParseConfigurationPhaseTwo(ctx context.Context, rawConfig *config
 	logger := log.FromContext(ctx)
 
 	handle := fwkplugin.NewEppHandle(ctx, makePodListFunc(ds),
-		fwkplugin.WithMetricsRecorder(ctrlmetrics.Registry),
+		fwkplugin.WithMetricsRecorder(registry.Registry),
 		fwkplugin.WithRefreshMetricsInterval(refreshMetricsInterval))
 	r.PluginHandle = handle
 	cfg, err := loader.InstantiateAndConfigure(rawConfig, handle, logger)
