@@ -7,4 +7,14 @@
 # ci-signed-commits.yaml (128 lines) and release-notes-validate.yaml (66 lines) are deleted,
 # and a deletion counts as the lines it removes. The rest of the change is 414 lines.
 upstream_base = b9393d1a9f1d5a72ecd86f8d2b643ab54c2a9b92
-max_changed_upstream_lines = 610
+#
+# 840 since the dependency cut: the hosted router no longer links client-go, controller-runtime's
+# manager and client, the API server's CRD machinery, the Vertex AI and CEL packages or the OTLP
+# exporters. The 230 lines are edits to upstream files that had to move or change an import:
+# server/options.go (its options move to their own package: 71), datalayer/k8s_bind.go (the
+# Kubernetes watch binding moves to datalayer/k8sbind: 48), datalayer/runtime.go and hosted_notify
+# (Start takes a binder instead of a controller manager: 46), datastore (PoolSet reads pods through
+# an interface: 30 with its tests), and one-line import changes in the metrics, logging and test
+# files. The runner's startup path, the CRD reconcilers and the options are copied or moved into
+# new files, not edited, so that merging a release does not conflict there.
+max_changed_upstream_lines = 840

@@ -23,13 +23,13 @@ import (
 	"time"
 
 	"github.com/jellydator/ttlcache/v3"
+	ctrlmetrics "github.com/llm-d/llm-d-router/pkg/common/observability/registry"
 	"github.com/llm-d/llm-d-router/pkg/kvcache"
 	"github.com/llm-d/llm-d-router/pkg/kvcache/kvblock"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/util/sets"
-	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	reqcommon "github.com/llm-d/llm-d-router/pkg/common/request"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"

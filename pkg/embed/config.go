@@ -34,7 +34,7 @@ import (
 	filtersessionaffinity "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/filter/sessionaffinity"
 	scoresessionaffinity "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/scorer/sessionaffinity"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/util/sessionaffinity"
-	runserver "github.com/llm-d/llm-d-router/pkg/epp/server"
+	runserver "github.com/llm-d/llm-d-router/pkg/epp/server/options"
 )
 
 // inertFlags are router flags that change how a deployed router is served or observed

@@ -27,7 +27,6 @@ import (
 
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/llm-d/llm-d-router/pkg/common/hosting"
 	"github.com/llm-d/llm-d-router/pkg/common/observability/logging"
@@ -63,7 +62,7 @@ type Runtime struct {
 
 	notificationSyncMu sync.RWMutex
 	// notificationSyncs remains nil until Start has registered every source.
-	notificationSyncs []*notificationInitialSync
+	notificationSyncs []InitialSync
 
 	pendingMu            sync.Mutex
 	pendingRegistrations []fwkdl.PendingRegistration // code-registered (source-type, extractor) pairs, resolved by Configure()
@@ -392,16 +391,29 @@ func (r *Runtime) findSourceByType(sourceType string, gvkFilter *schema.GroupVer
 	return matched.name, matched.src, nil
 }
 
-// Start is called to enable the Runtime to start processing data collection. It wires
-// Kubernetes notifications into the manager and starts cross-replica syncing.
-func (r *Runtime) Start(ctx context.Context, mgr ctrl.Manager) error {
+// NotificationBinder binds a notification source to the watch that feeds it, as the Kubernetes
+// controller manager does for the deployed router (package k8sbind).
+type NotificationBinder interface {
+	Bind(src fwkdl.NotificationSource, extractors []fwkdl.NotificationExtractor) (InitialSync, error)
+}
+
+// InitialSync reports whether a bound source has processed its initial events.
+type InitialSync interface {
+	Name() string
+	HasSynced() bool
+}
+
+// Start is called to enable the Runtime to start processing data collection. It binds every
+// notification source with binder and starts cross-replica syncing. With no notification sources
+// binder is not called and may be nil.
+func (r *Runtime) Start(ctx context.Context, binder NotificationBinder) error {
 	r.notificationSyncMu.Lock()
 	r.notificationSyncs = nil
 	r.notificationSyncMu.Unlock()
 
 	r.StartCrossReplicaSync(ctx)
 
-	notificationSyncs := make([]*notificationInitialSync, 0, r.notification.Count())
+	notificationSyncs := make([]InitialSync, 0, r.notification.Count())
 	err := r.notification.ForEach(func(srcName string, src fwkdl.NotificationSource) error {
 		var extractors []fwkdl.NotificationExtractor
 		if rawExts, ok := r.extractors.Get(srcName); ok {
@@ -410,7 +422,7 @@ func (r *Runtime) Start(ctx context.Context, mgr ctrl.Manager) error {
 				extractors[i] = e.(fwkdl.NotificationExtractor)
 			}
 		}
-		initialSync, err := bindNotificationSource(src, extractors, mgr)
+		initialSync, err := binder.Bind(src, extractors)
 		if err != nil {
 			return fmt.Errorf("failed to bind notification source %s: %w", src.TypedName(), err)
 		}
@@ -437,8 +449,8 @@ func (r *Runtime) CheckReady() error {
 		return errors.New("notification sources have not been initialized")
 	}
 	for _, initialSync := range r.notificationSyncs {
-		if !initialSync.hasSynced() {
-			return fmt.Errorf("notification source %s has not processed its initial events", initialSync.tracker.Name())
+		if !initialSync.HasSynced() {
+			return fmt.Errorf("notification source %s has not processed its initial events", initialSync.Name())
 		}
 	}
 	return nil
@@ -531,14 +543,14 @@ func (r *Runtime) UpdateEndpoint(ctx context.Context, ep fwkdl.Endpoint) {
 	r.dispatchEndpointEvent(ctx, logger, fwkdl.EndpointEvent{Type: fwkdl.EventAddOrUpdate, Endpoint: ep})
 }
 
-// runRecoveredExtractor invokes one extractor under panic recovery, mirroring
+// RunRecoveredExtractor invokes one extractor under panic recovery, mirroring
 // the http source's runExtractor: a panic is converted into an error carrying
 // the stack in the log, so the caller's existing failure handling (counting,
 // logging, and on the notification path retry via the reconciler) applies
 // uniformly. Notification events are one-shot, so unlike the polling path a
 // swallowed panic would permanently lose the event; returning the wrapped
 // error keeps panics retryable exactly like ordinary extract failures.
-func runRecoveredExtractor(logger logr.Logger, sourceType, extractorType string, extract func() error) (err error) {
+func RunRecoveredExtractor(logger logr.Logger, sourceType, extractorType string, extract func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Error(fmt.Errorf("%v", r), "extractor panicked",
@@ -571,7 +583,7 @@ func (r *Runtime) dispatchEndpointEvent(ctx context.Context, logger logr.Logger,
 		}
 		for _, ext := range exts {
 			if epExt, ok := ext.(fwkdl.EndpointExtractor); ok {
-				if err := runRecoveredExtractor(logger, src.TypedName().Type, ext.TypedName().Type, func() error {
+				if err := RunRecoveredExtractor(logger, src.TypedName().Type, ext.TypedName().Type, func() error {
 					return epExt.Extract(ctx, *processed)
 				}); err != nil {
 					metrics.RecordDataLayerExtractError(src.TypedName().Type, ext.TypedName().Type)

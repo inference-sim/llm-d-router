@@ -27,10 +27,10 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	crmetrics "github.com/llm-d/llm-d-router/pkg/common/observability/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	testclock "k8s.io/utils/clock/testing"
-	crmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	"github.com/llm-d/llm-d-router/pkg/epp/flowcontrol/contracts"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/flowcontrol"

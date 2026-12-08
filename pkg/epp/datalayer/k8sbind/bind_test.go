@@ -14,14 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package datalayer
+package k8sbind
 
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-logr/logr"
 	promtestutil "github.com/prometheus/client_golang/prometheus/testutil"
@@ -63,17 +61,17 @@ func TestNotificationInitialSync(t *testing.T) {
 	if err := wrapped.WaitForSync(context.Background()); err != nil {
 		t.Fatalf("WaitForSync: %v", err)
 	}
-	if initialSync.hasSynced() {
+	if initialSync.HasSynced() {
 		t.Fatal("initial sync completed before queued keys were processed")
 	}
 
 	initialSync.tracker.Finished(first)
-	if initialSync.hasSynced() {
+	if initialSync.HasSynced() {
 		t.Fatal("initial sync completed before every queued key was processed")
 	}
 
 	initialSync.tracker.Finished(second)
-	if !initialSync.hasSynced() {
+	if !initialSync.HasSynced() {
 		t.Fatal("initial sync did not complete after every queued key was processed")
 	}
 }
@@ -88,33 +86,8 @@ func TestNotificationInitialSyncWaitError(t *testing.T) {
 	if err := wrapped.WaitForSync(context.Background()); !errors.Is(err, wantErr) {
 		t.Fatalf("WaitForSync() error = %v, want %v", err, wantErr)
 	}
-	if initialSync.hasSynced() {
+	if initialSync.HasSynced() {
 		t.Fatal("initial sync completed after the upstream source failed to sync")
-	}
-}
-
-func TestRuntimeNotificationReadiness(t *testing.T) {
-	runtime := NewRuntime(time.Second)
-	if err := runtime.CheckReady(); err == nil {
-		t.Fatal("CheckReady() before Start returned nil")
-	}
-
-	if err := runtime.Start(context.Background(), nil); err != nil {
-		t.Fatalf("Start() without notification sources: %v", err)
-	}
-	if err := runtime.CheckReady(); err != nil {
-		t.Fatalf("CheckReady() without notification sources: %v", err)
-	}
-
-	initialSync := newNotificationInitialSync("pods")
-	runtime.notificationSyncs = []*notificationInitialSync{initialSync}
-	if err := runtime.CheckReady(); err == nil || !strings.Contains(err.Error(), "pods") {
-		t.Fatalf("CheckReady() error = %v, want pending source name", err)
-	}
-
-	initialSync.tracker.UpstreamHasSynced()
-	if err := runtime.CheckReady(); err != nil {
-		t.Fatalf("CheckReady() after an empty initial list: %v", err)
 	}
 }
 

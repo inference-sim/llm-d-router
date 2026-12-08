@@ -128,7 +128,6 @@ var audited = map[string]bool{
 	"sglanghttp-parser":  true,
 	"anthropic-parser":   true,
 	"passthrough-parser": true,
-	"vertexai-parser":    true,
 }
 
 // hostingReasons are plugin types the fork cannot host, with why: they read the wall clock,
@@ -148,6 +147,7 @@ var hostingReasons = map[string]string{
 	"redis-syncer":                   "it synchronizes through an external Redis",
 	"k8s-notification-source":        "it needs a Kubernetes controller manager",
 	"k8s-peer-discovery":             "it needs a Kubernetes API server",
+	"vertexai-parser":                "it parses the Vertex AI gRPC wire protocol, which the simulator's HTTP front end never carries",
 	"request-attribute-reporter":     "it has not been audited for the hosting runtime",
 	p2pconstants.P2PSourcePluginType: "it asks a peer engine to pull KV blocks, which needs vLLM's P2P KV tier; the simulator does not model one",
 }
@@ -180,7 +180,7 @@ func (p policy) refusal(typ string) (reason string, ok bool) {
 // refuses fails with a *RefusalError before its real constructor runs: before it starts a
 // goroutine, a timer or any external work. The router instantiates every plugin through its
 // factory, whether the configuration names it under plugins:, reaches it only through a
-// reference, or adds it as a default. It runs as runner.EmbedOptions.AfterRegister, under embedMu,
+// reference, or adds it as a default. It runs as startup.EmbedOptions.AfterRegister, under embedMu,
 // and returns the function that restores the real factories, which the caller runs once the
 // configuration is instantiated, so no policy outlives its router in the process-wide registry.
 func (p policy) refuseFactories() (restore func()) {

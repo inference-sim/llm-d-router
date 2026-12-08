@@ -57,6 +57,7 @@ import (
 	"github.com/llm-d/llm-d-router/pkg/epp/config"
 	"github.com/llm-d/llm-d-router/pkg/epp/config/loader"
 	"github.com/llm-d/llm-d-router/pkg/epp/datalayer"
+	"github.com/llm-d/llm-d-router/pkg/epp/datalayer/k8sbind"
 	"github.com/llm-d/llm-d-router/pkg/epp/datastore"
 	"github.com/llm-d/llm-d-router/pkg/epp/flowcontrol"
 	"github.com/llm-d/llm-d-router/pkg/epp/flowcontrol/contracts"
@@ -479,7 +480,7 @@ func (r *Runner) setup(ctx, servingCtx context.Context, cfg *rest.Config, opts *
 	isLeader.Store(false)
 	r.isLeader = isLeader
 
-	overrides := append([]func(*ctrl.Options){opts.LeaderElectionOverride()}, managerOverrides...)
+	overrides := append([]func(*ctrl.Options){runserver.LeaderElectionOverride(opts)}, managerOverrides...)
 	mgr, err := runserver.NewDefaultManager(controllerCfg, *gknn, cfg, metricsServerOptions, opts.EnableLeaderElection, overrides...)
 	if err != nil {
 		setupLog.Error(err, "Failed to create controller manager")
@@ -941,7 +942,7 @@ func (r *Runner) configureAndStartDatalayer(ctx context.Context, cfg *datalayer.
 		return err
 	}
 
-	return r.dlRuntime.Start(ctx, mgr)
+	return r.dlRuntime.Start(ctx, k8sbind.New(mgr))
 }
 
 func (r *Runner) setupMetricsCollection(opts *runserver.Options) datalayer.EndpointFactory {

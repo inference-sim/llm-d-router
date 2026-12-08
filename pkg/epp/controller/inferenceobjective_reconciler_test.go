@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datastore/k8sreader"
+
 	"github.com/google/go-cmp/cmp"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -308,7 +310,7 @@ func TestInferenceObjectiveReconciler(t *testing.T) {
 					ds.ObjectiveSet(m)
 				}
 				endpointPool := poolutil.InferencePoolToEndpointPool(inferencePool)
-				_ = ds.PoolSet(context.Background(), fakeClient, endpointPool)
+				_ = ds.PoolSet(context.Background(), k8sreader.Of(fakeClient), endpointPool)
 				reconciler := &InferenceObjectiveReconciler{
 					Reader:    fakeClient,
 					Datastore: ds,
@@ -371,7 +373,7 @@ func TestInferenceObjectiveLabelChange(t *testing.T) {
 				Build()
 			ds := datastore.NewDatastore(t.Context(), epf)
 			endpointPool := poolutil.InferencePoolToEndpointPool(inferencePool)
-			_ = ds.PoolSet(context.Background(), fakeClient, endpointPool)
+			_ = ds.PoolSet(context.Background(), k8sreader.Of(fakeClient), endpointPool)
 			reconciler := &InferenceObjectiveReconciler{
 				Reader:    fakeClient,
 				Datastore: ds,
