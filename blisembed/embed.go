@@ -304,6 +304,12 @@ type Requirements struct {
 	MetricsSources []MetricsSource
 	// PrefixIndexes are the configuration's consumers of KV events, in configuration order.
 	PrefixIndexes []PrefixIndex
+	// ApproxPrefixIndexes are the configuration's approximate prefix indexes (llm-d's
+	// approx-prefix-cache-producer), in configuration order: the indexes that learn what an
+	// endpoint holds from the prompts routed to it rather than from its KV events. A host that
+	// rewrites prompts (a canonical token map, say) needs to remember a prompt for at least as long
+	// as these indexes can, or a returning conversation looks new to them.
+	ApproxPrefixIndexes []ApproxPrefixIndex
 	// Topology is what topology-aware routing reads from endpoint labels.
 	Topology Topology
 	// Disaggregates reports whether the configuration splits a request between a prefill
@@ -390,6 +396,23 @@ type PrefixIndex struct {
 	BlockSize int
 	// EngineType is the engine whose KV-event format the index reads ("vllm").
 	EngineType string
+}
+
+// ApproxPrefixIndex is what one approximate prefix index can remember, with the plugin's defaults
+// applied: how many entries it keeps per endpoint and how many tokens an entry covers.
+type ApproxPrefixIndex struct {
+	Name string
+	// FollowsEndpoint reports that the index sizes itself from each endpoint's published state
+	// (llm-d's autoTune): its entries per endpoint are the endpoint's KV-cache block count, and its
+	// block is the endpoint's prefix-match unit or cache block size, where the endpoint states one.
+	// EntriesPerEndpoint and BlockTokens apply where it does not.
+	FollowsEndpoint bool
+	// EntriesPerEndpoint is the entries the index keeps for one endpoint.
+	EntriesPerEndpoint int
+	// BlockTokens is the tokens one entry covers, at least MinBlockTokens.
+	BlockTokens int
+	// MinBlockTokens is the floor the index applies to any block size, configured or published.
+	MinBlockTokens int
 }
 
 // Topology is what topology-aware routing reads.

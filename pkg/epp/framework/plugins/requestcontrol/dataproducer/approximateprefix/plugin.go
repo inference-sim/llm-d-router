@@ -453,3 +453,26 @@ func ApproxPrefixCacheFactory(name string, rawParameters *json.Decoder, handle p
 
 	return p, nil
 }
+
+// IndexShape is what an approximate prefix index configured with parameters can remember, with this
+// plugin's defaults and its block-size floor applied, for a host that embeds the router and must
+// remember prompts for at least as long (pkg/embed): whether it follows each endpoint's published
+// KV blocks (AutoTune), its entries per endpoint where it does not, its block in tokens, and the
+// floor applied to any block size. A parameters document the factory would refuse is reported as
+// an error; the factory's own error is what the router's loader shows.
+func IndexShape(parameters []byte) (followsEndpoint bool, entriesPerEndpoint, blockTokens, minBlockTokens int, err error) {
+	c := defaultConfig
+	if len(parameters) > 0 {
+		if err := json.Unmarshal(parameters, &c); err != nil {
+			return false, 0, 0, 0, err
+		}
+	}
+	if c.BlockSize > 0 && c.BlockSizeTokens == defaultBlockSizeTokens {
+		c.BlockSizeTokens = c.BlockSize // the deprecated spelling, as ApproxPrefixCacheFactory maps it
+	}
+	entries := defaultLRUCapacityPerServer
+	if c.LRUCapacityPerServer > 0 {
+		entries = c.LRUCapacityPerServer
+	}
+	return c.AutoTune, entries, max(c.BlockSizeTokens, minBlockSizeTokens), minBlockSizeTokens, nil
+}
