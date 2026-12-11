@@ -18,6 +18,7 @@ package embed
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -30,6 +31,7 @@ import (
 	contract "github.com/llm-d/llm-d-router/blisembed"
 
 	reqcommon "github.com/llm-d/llm-d-router/pkg/common/request"
+	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requestcontrol/dataproducer/approximateprefix"
 	sessionidconstants "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requestcontrol/dataproducer/sessionid/constants"
 	filtersessionaffinity "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/filter/sessionaffinity"
 	scoresessionaffinity "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/scorer/sessionaffinity"
@@ -192,6 +194,8 @@ func requirements(flags *parsedFlags, doc configDoc) contract.Requirements {
 			req.MetricsSources = append(req.MetricsSources, contract.MetricsSource{Name: p.name(), Path: cmp.Or(path, defaultMetricsPath)})
 		case "precise-prefix-cache-producer":
 			req.PrefixIndexes = append(req.PrefixIndexes, prefixIndexFacts(p.name(), p.Parameters))
+		case approximateprefix.ApproxPrefixCachePluginType:
+			req.ApproxPrefixIndexes = append(req.ApproxPrefixIndexes, approxIndexFacts(p.name(), p.Parameters))
 		case "disagg-profile-handler":
 			req.Disaggregates = true
 		case scoresessionaffinity.SessionAffinityType, filtersessionaffinity.SessionAffinityType, sessionidconstants.SessionIDProducerType:
@@ -253,6 +257,22 @@ func prefixIndexFacts(name string, params map[string]any) contract.PrefixIndex {
 		}
 	}
 	return ix
+}
+
+// approxIndexFacts is what an approximate prefix index can remember, from the plugin's own
+// defaults (approximateprefix.IndexShape). Parameters the plugin's factory would refuse leave the
+// defaults in place: the router's loader reports them.
+func approxIndexFacts(name string, params map[string]any) contract.ApproxPrefixIndex {
+	raw, _ := json.Marshal(params)
+	if params == nil {
+		raw = nil
+	}
+	follows, entries, block, floor, err := approximateprefix.IndexShape(raw)
+	if err != nil {
+		follows, entries, block, floor, _ = approximateprefix.IndexShape(nil)
+	}
+	return contract.ApproxPrefixIndex{Name: name, FollowsEndpoint: follows, EntriesPerEndpoint: entries,
+		BlockTokens: block, MinBlockTokens: floor}
 }
 
 // sessionIdentityFacts are the places a session plugin reads the session identifier: one per
