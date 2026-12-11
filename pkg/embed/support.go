@@ -91,6 +91,10 @@ var audited = map[string]bool{
 	"approx-prefix-cache-producer": true,
 	"inflight-load-producer":       true,
 	"token-producer":               true,
+	// a pure function of the prefix producer's match info and the scraped queues: no clock,
+	// goroutine or map walk, and its one choice among sources is a hash of the request ID. The
+	// source it names reaches the host as Decision.KVSource, whose sidecar decides the pull.
+	p2pconstants.P2PSourcePluginType: true,
 	// KV events reach it through IngestKVEvents (Producer.HostedIngest); hostingRefusals refuses
 	// the index backends a hosted runtime cannot run.
 	"precise-prefix-cache-producer": true,
@@ -149,7 +153,6 @@ var hostingReasons = map[string]string{
 	"k8s-notification-source":        "it needs a Kubernetes controller manager",
 	"k8s-peer-discovery":             "it needs a Kubernetes API server",
 	"request-attribute-reporter":     "it has not been audited for the hosting runtime",
-	p2pconstants.P2PSourcePluginType: "it asks a peer engine to pull KV blocks, which needs vLLM's P2P KV tier; the simulator does not model one",
 }
 
 // policy decides which plugin types a router instance may instantiate.

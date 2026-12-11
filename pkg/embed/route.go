@@ -130,6 +130,14 @@ func (r *Router) decide(f *flight, err error, done func(contract.Flight, contrac
 	if hp, ok := metadata.GetLowerCaseHeaderValue(rc.Request.Headers, routing.PrefillEndpointHeader); ok && hp != "" {
 		d.Prefill = strings.Split(hp, ",")[0]
 	}
+	// p2p-source-producer sets it in PreRequest with routing.SetRoutingHeader, so under the
+	// canonical name and its legacy alias with one value: the endpoint the sidecar may pull from.
+	for _, name := range routing.HeaderNames(routing.KVCacheSourceHeader) {
+		if hp, ok := metadata.GetLowerCaseHeaderValue(rc.Request.Headers, name); ok && hp != "" {
+			d.KVSource = strings.TrimSpace(hp)
+			break
+		}
+	}
 	for _, name := range routing.HeaderNames(routing.EncoderEndpointsHeader) {
 		hp, ok := metadata.GetLowerCaseHeaderValue(rc.Request.Headers, name)
 		if !ok || hp == "" {

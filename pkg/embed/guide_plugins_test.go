@@ -466,18 +466,3 @@ func TestScreenerPodsMustCarryTheirLabels(t *testing.T) {
 		t.Errorf("with revision gating off a pod without labels is refused: %v", err)
 	}
 }
-
-// TestP2PSourceProducerIsRefusedByName: the producer sets a header that asks a peer engine to
-// pull KV blocks. Without a P2P KV tier in the engines nothing would pull, so it stays refused,
-// with a reason that names the tier, and the host's policy cannot lift it.
-func TestP2PSourceProducerIsRefusedByName(t *testing.T) {
-	cfg := withConfig("plugins:\n- type: p2p-source-producer\n- type: queue-scorer\n- type: max-score-picker\n- type: single-profile-handler\n" +
-		"schedulingProfiles:\n- name: default\n  plugins:\n  - pluginRef: queue-scorer\n  - pluginRef: max-score-picker\n")
-	cfg.Flags = experimentalFlags
-	cfg.Allow = func(string) (bool, string) { return true, "" }
-	_, err := build(t, cfg)
-	var re *contract.RefusalError
-	if !errors.As(err, &re) || re.Type != "p2p-source-producer" || re.Reason == notAudited || !strings.Contains(re.Reason, "P2P KV tier") {
-		t.Fatalf("want p2p-source-producer refused with a reason naming the P2P KV tier, got %v", err)
-	}
-}
