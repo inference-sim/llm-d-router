@@ -645,7 +645,7 @@ func (d *Director) HandleResponseBody(ctx context.Context, reqCtx *handlers.Requ
 		// Run the final chunk synchronously so DynamicMetadata is available for the response.
 		d.runResponseBodyPlugins(ctx, reqCtx.SchedulingRequest, response, reqCtx.TargetPod)
 		reqCtx.Response.DynamicMetadata = response.DynamicMetadata
-	} else if hosting.From(ctx).Hosted() {
+	} else if hosting.RuntimeFrom(ctx).Hosted() {
 		// A hosted runtime orders every call itself, so chunks run inline in arrival order.
 		d.runResponseBodyPlugins(ctx, reqCtx.SchedulingRequest, response, reqCtx.TargetPod)
 	} else {

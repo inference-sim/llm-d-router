@@ -42,6 +42,7 @@ import (
 
 	"github.com/llm-d/llm-d-router/pkg/common/envoy"
 	errcommon "github.com/llm-d/llm-d-router/pkg/common/error"
+	"github.com/llm-d/llm-d-router/pkg/common/hosting"
 	logutil "github.com/llm-d/llm-d-router/pkg/common/observability/logging"
 	"github.com/llm-d/llm-d-router/pkg/common/observability/toolcalling"
 	"github.com/llm-d/llm-d-router/pkg/common/observability/tracing"
@@ -395,7 +396,7 @@ func (s *StreamingServer) Process(srv extProcPb.ExternalProcessor_ProcessServer)
 	// Flow-control rejections carry the queue wait and are the slowest samples;
 	// dropping them would bias the histogram low.
 	recordRequestProcessing := sync.OnceFunc(func() {
-		metrics.RecordRequestProcessingLatency(time.Since(reqCtx.RequestReceivedTimestamp))
+		metrics.RecordRequestProcessingLatency(hosting.Since(ctx, reqCtx.RequestReceivedTimestamp))
 	})
 
 	// Record EPP response processing latency once when the stream ends. Using a
@@ -698,7 +699,7 @@ func (s *StreamingServer) Process(srv extProcPb.ExternalProcessor_ProcessServer)
 				respBodyStart := time.Now()
 				if endOfStream {
 					reqCtx.responseComplete = true
-					reqCtx.responseCompleteTimestamp = time.Now()
+					reqCtx.responseCompleteTimestamp = hosting.Now(ctx)
 				}
 				s.HandleResponseBody(ctx, reqCtx, chunk, endOfStream)
 				// Rewrite the model name in response body back to the original client-facing name.
@@ -776,7 +777,7 @@ func (s *StreamingServer) finishResponse(ctx context.Context, reqCtx *RequestCon
 
 	start := time.Now()
 	reqCtx.responseComplete = true
-	reqCtx.responseCompleteTimestamp = time.Now()
+	reqCtx.responseCompleteTimestamp = hosting.Now(ctx)
 	reqCtx = s.HandleResponseBody(ctx, reqCtx, body, true)
 	if !modelStreaming {
 		// Rewrite the model name in response body back to the original client-facing name.

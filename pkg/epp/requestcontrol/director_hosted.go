@@ -29,7 +29,7 @@ const modelRewriteRandStream = "model-rewrite"
 // "model-rewrite" stream when hosted, otherwise from the process-wide math/rand source as
 // upstream does.
 func modelRewriteIntN(ctx context.Context, n int) int {
-	if rt := hosting.From(ctx); rt.Hosted() {
+	if rt := hosting.RuntimeFrom(ctx); rt.Hosted() {
 		return rt.Rand(modelRewriteRandStream).IntN(n)
 	}
 	return rand.Intn(n) //#nosec G404 -- model traffic split, not security-sensitive

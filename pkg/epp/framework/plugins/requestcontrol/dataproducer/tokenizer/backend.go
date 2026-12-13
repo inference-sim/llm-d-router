@@ -95,9 +95,9 @@ func (b renderBackend) warmup(ctx context.Context) {
 				"err", err)
 			return
 		}
-		rt := hosting.From(ctx)
-		retry := rt.Clock().After(warmupRetryInterval)
-		rt.Park(func() bool { return ctx.Err() != nil || len(retry) > 0 })
+		host := hosting.From(ctx)
+		retry := host.Clock().After(warmupRetryInterval)
+		host.Park(func() bool { return ctx.Err() != nil || len(retry) > 0 })
 		select {
 		case <-retry:
 		case <-ctx.Done():

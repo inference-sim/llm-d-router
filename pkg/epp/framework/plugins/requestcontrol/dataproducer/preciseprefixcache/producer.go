@@ -183,7 +183,7 @@ func ValidateTokenProducer(handle plugin.Handle) error {
 // The kvcache indexer, KV-events pool, and any local ZMQ subscriber start
 // in background goroutines bound to ctx.
 func New(ctx context.Context, name string, config PluginConfig) (*Producer, error) {
-	if hosting.From(ctx).Hosted() {
+	if hosting.RuntimeFrom(ctx).Hosted() {
 		return newHostedProducer(ctx, name, config)
 	}
 	if config.TokenProcessorConfig == nil {

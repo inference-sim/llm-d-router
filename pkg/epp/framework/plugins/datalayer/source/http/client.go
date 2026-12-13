@@ -79,7 +79,7 @@ func (cl *client) Get(ctx context.Context, target *url.URL, ep Addressable,
 		return nil, fmt.Errorf("failed to create request: %v", err)
 	}
 	var resp *http.Response
-	if hosting.From(ctx).Hosted() {
+	if hosting.RuntimeFrom(ctx).Hosted() {
 		// A hosted runtime serves the model servers itself.
 		resp, err = hosting.Transport(cl.Transport).RoundTrip(req)
 	} else {

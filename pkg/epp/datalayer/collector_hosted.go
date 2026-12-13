@@ -49,6 +49,7 @@ func (c *Collector) startHosted(ctx context.Context, rt hosting.Runtime, interva
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
+	c.host = rt
 	close(c.done) // no goroutine to wait for in Stop
 	logger := log.FromContext(ctx).WithValues("endpoint", ep.GetMetadata().GetIPAddress())
 	rt.Every(ctx, "datalayer-collector/"+ep.GetMetadata().GetID().String(), interval, func(ctx context.Context) {

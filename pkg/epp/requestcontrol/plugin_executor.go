@@ -98,17 +98,17 @@ func dataProducerPluginsWithTimeout(ctx context.Context, timeout time.Duration, 
 	// sync.Map before launching it so any cancellation-aware producer finishing
 	// a write cannot race with scheduling over lazy store initialization.
 	request.InitializeAttributeStore()
-	rt := hosting.From(ctx)
-	ctx, cancel := rt.WithTimeout(ctx, timeout)
+	host := hosting.From(ctx)
+	ctx, cancel := host.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	invocations := scopeProducers(ctx, plugins, request, endpoints)
 	errCh := make(chan error, 1)
-	rt.Go(func() {
+	host.Go(func() {
 		errCh <- runProducers(ctx, invocations)
 	})
 
-	rt.Park(func() bool { return len(errCh) > 0 || ctx.Err() != nil })
+	host.Park(func() bool { return len(errCh) > 0 || ctx.Err() != nil })
 	select {
 	case err := <-errCh:
 		return err

@@ -58,7 +58,7 @@ var (
 // errNotHosted is returned by the Hosted* methods of a producer built without a hosted runtime.
 var errNotHosted = errors.New("precise-prefix-cache-producer: not built under a hosted runtime")
 
-// newHostedProducer is New under a hosted runtime (hosting.From(ctx).Hosted()). It builds the same
+// newHostedProducer is New under a hosted runtime (hosting.RuntimeFrom(ctx).Hosted()). It builds the same
 // index, token processor and event handling as New but starts nothing: no indexer goroutine, no
 // metrics-logging loop, no event workers or queues, and no ZMQ subscriber. The host delivers KV
 // events with HostedIngest and HostedClearPod; endpoint discovery (Extract) subscribes nothing.
@@ -67,7 +67,7 @@ var errNotHosted = errors.New("precise-prefix-cache-producer: not built under a 
 // Index backends that run their own goroutines or reach the network (Redis, cost-aware memory)
 // are refused.
 func newHostedProducer(ctx context.Context, name string, config PluginConfig) (*Producer, error) {
-	rt := hosting.From(ctx)
+	rt := hosting.RuntimeFrom(ctx)
 	if config.TokenProcessorConfig == nil {
 		config.TokenProcessorConfig = kvblock.DefaultTokenProcessorConfig()
 	}

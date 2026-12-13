@@ -122,7 +122,7 @@ func NewFlowController(
 	deps Deps,
 ) *FlowController {
 	if deps.Clock == nil {
-		deps.Clock = hosting.From(ctx).Clock()
+		deps.Clock = clock.RealClock{}
 	}
 	var registryBackground contracts.FlowRegistryBackground
 	if bg, ok := deps.Registry.(contracts.FlowRegistryBackground); ok {
@@ -412,7 +412,7 @@ func (fc *FlowController) tryDistribution(
 	distributeCtx := reqCtx
 	if saturationTTL > 0 {
 		var cancel context.CancelFunc
-		distributeCtx, cancel = withDeadlineCause(reqCtx, fc.clock, enqueueTime.Add(saturationTTL), types.ErrTTLExpired)
+		distributeCtx, cancel = hosting.WithDeadlineCauseOn(reqCtx, fc.clock, enqueueTime.Add(saturationTTL), types.ErrTTLExpired)
 		defer cancel()
 	}
 
@@ -505,7 +505,7 @@ func (fc *FlowController) createRequestContext(
 	var cancel context.CancelFunc
 	if saturationTTL > 0 && fc.config.NoEndpointRequestTTL > 0 {
 		backstop := max(saturationTTL, fc.config.NoEndpointRequestTTL) + 2*fc.config.ExpiryCleanupInterval
-		reqCtx, cancel = withDeadlineCause(ctx, fc.clock, enqueueTime.Add(backstop), types.ErrTTLExpired)
+		reqCtx, cancel = hosting.WithDeadlineCauseOn(ctx, fc.clock, enqueueTime.Add(backstop), types.ErrTTLExpired)
 	} else {
 		reqCtx, cancel = context.WithCancel(ctx)
 	}

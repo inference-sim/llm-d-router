@@ -186,4 +186,4 @@ func allBlocksCleared(e contract.AllBlocksCleared) *kvevents.AllBlocksClearedEve
 }
 
 // hostRT is the hosting runtime on the router's context.
-func hostRT(ctx context.Context) hosting.Runtime { return hosting.From(ctx) }
+func hostRT(ctx context.Context) hosting.Runtime { return hosting.RuntimeFrom(ctx) }

@@ -74,7 +74,7 @@ func (r *batonRuntime) Park(ready func() bool) {
 func TestRun_ShutdownCompletesWhenTheHostRunsOneGoroutineAtATime(t *testing.T) {
 	t.Parallel()
 	h := newTestHarness(t, testCleanupTick)
-	rt := &batonRuntime{Runtime: hosting.Real}
+	rt := &batonRuntime{Runtime: hosting.RealRuntime}
 	ctx, cancel := context.WithCancel(hosting.Into(context.Background(), rt))
 	done := make(chan struct{})
 	rt.baton.Lock()

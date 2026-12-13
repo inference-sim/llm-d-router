@@ -23,11 +23,9 @@ import (
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/flowcontrol"
 )
 
-// WithRuntime runs the registry on rt: its clock, and, for a hosted runtime, queue iteration in
-// flow-ID order instead of sync.Map order.
+// WithRuntime makes the registry iterate queues in flow-ID order instead of sync.Map order when rt is hosted.
 func WithRuntime(rt hosting.Runtime) RegistryOption {
 	return func(fr *FlowRegistry) {
-		fr.clock = rt.Clock()
 		fr.hosted = rt.Hosted()
 	}
 }

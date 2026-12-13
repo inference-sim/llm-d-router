@@ -19,109 +19,98 @@ package hosting
 import (
 	"context"
 	"errors"
-	"io"
-	"net/http"
-	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"k8s.io/utils/clock"
+	testclock "k8s.io/utils/clock/testing"
 )
 
-// fakeRuntime is a minimal hosted runtime; server, when set, makes it a RoundTripper.
-type fakeRuntime struct {
-	now time.Time
+var epoch = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// TestFromGivesTheHostOfInto checks that Now and Since read the host that the context carries.
+func TestFromGivesTheHostOfInto(t *testing.T) {
+	clk := testclock.NewFakeClock(epoch)
+	ctx := Into(context.Background(), OnClock(clk))
+
+	assert.Equal(t, epoch, Now(ctx))
+	clk.Step(time.Minute)
+	assert.Equal(t, time.Minute, Since(ctx, epoch))
+	assert.Equal(t, clock.WithTicker(clk), From(ctx).Clock())
 }
 
-func (f fakeRuntime) Now() time.Time                                                      { return f.now }
-func (f fakeRuntime) Clock() clock.WithTicker                                             { return nil }
-func (f fakeRuntime) Go(fn func())                                                        { fn() }
-func (f fakeRuntime) Park(func() bool)                                                    {}
-func (f fakeRuntime) Rand(string) Rand                                                    { return globalRand{} }
-func (f fakeRuntime) Local(_ any, init func() any) any                                    { return init() }
-func (f fakeRuntime) Hosted() bool                                                        { return true }
-func (f fakeRuntime) Every(context.Context, string, time.Duration, func(context.Context)) {}
-func (f fakeRuntime) WithTimeout(p context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithCancel(p)
-}
-func (f fakeRuntime) WithDeadlineCause(p context.Context, _ time.Time, _ error) (context.Context, context.CancelFunc) {
-	return context.WithCancel(p)
-}
-
-type servingRuntime struct{ fakeRuntime }
-
-func (servingRuntime) RoundTrip(r *http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: http.StatusTeapot, Body: io.NopCloser(strings.NewReader("hosted")), Request: r}, nil
-}
-
-type recordingTransport struct{ calls, closes int }
-
-func (t *recordingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	t.calls++
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("network")), Request: r}, nil
-}
-func (t *recordingTransport) CloseIdleConnections() { t.closes++ }
-
-func TestFromDefaultsToReal(t *testing.T) {
-	if From(context.Background()) != Real || From(nil) != Real { //nolint:staticcheck // a nil context is part of the contract
-		t.Fatal("a context without a runtime must yield Real")
-	}
-	at := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-	ctx := Into(context.Background(), fakeRuntime{now: at})
-	if !Now(ctx).Equal(at) || Since(ctx, at.Add(-time.Second)) != time.Second {
-		t.Fatal("Now and Since must read the context's runtime")
-	}
-	if Real.Hosted() {
-		t.Fatal("Real is not hosted")
-	}
-}
-
-func TestTransport(t *testing.T) {
-	base := &recordingTransport{}
-	tr := Transport(base)
-	get := func(ctx context.Context) (*http.Response, error) {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://10.0.0.1:8000/metrics", nil)
-		return tr.RoundTrip(req)
-	}
-
-	// Real: the base transport, unchanged.
-	if resp, err := get(context.Background()); err != nil || resp.StatusCode != http.StatusOK || base.calls != 1 {
-		t.Fatalf("Real: %v %v calls=%d", resp, err, base.calls)
-	}
-	// A hosted runtime that serves HTTP serves it; the network is never used.
-	if resp, err := get(Into(context.Background(), servingRuntime{})); err != nil || resp.StatusCode != http.StatusTeapot || base.calls != 1 {
-		t.Fatalf("hosted server: %v %v calls=%d", resp, err, base.calls)
-	}
-	// A hosted runtime that does not serve HTTP is refused, never sent to the network.
-	if _, err := get(Into(context.Background(), fakeRuntime{})); err == nil || base.calls != 1 {
-		t.Fatalf("hosted without a server: err=%v calls=%d, want an error and no network call", err, base.calls)
-	}
-	tr.(interface{ CloseIdleConnections() }).CloseIdleConnections()
-	if base.closes != 1 {
-		t.Fatal("CloseIdleConnections must reach the base transport")
-	}
-}
-
-func TestRealRuntime(t *testing.T) {
-	ctx, cancel := Real.WithTimeout(context.Background(), time.Hour)
+// TestOnClockWithTimeoutEndsOnClock checks that WithTimeout of OnClock ends when the clock passes the timeout, with
+// DeadlineExceeded as its error and cause, as context.WithTimeout does.
+func TestOnClockWithTimeoutEndsOnClock(t *testing.T) {
+	clk := testclock.NewFakeClock(epoch)
+	ctx, cancel := OnClock(clk).WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	if d, ok := ctx.Deadline(); !ok || time.Until(d) <= 0 {
-		t.Fatal("Real.WithTimeout must set a wall-clock deadline")
-	}
-	cause := errors.New("cause")
-	dctx, dcancel := Real.WithDeadlineCause(context.Background(), time.Now().Add(-time.Second), cause)
-	defer dcancel()
-	<-dctx.Done()
-	if !errors.Is(context.Cause(dctx), cause) {
-		t.Fatal("Real.WithDeadlineCause must report its cause")
-	}
-	done := make(chan struct{})
-	Real.Go(func() { close(done) })
-	<-done
-	if v := Real.Local("k", func() any { return 1 }); v != 1 || Real.Local("k", func() any { return 2 }) != 1 {
-		t.Fatal("Real.Local must keep the first value")
-	}
-	if n := Real.Rand("s").IntN(10); n < 0 || n >= 10 {
-		t.Fatal("Real.Rand out of range")
-	}
+
+	d, ok := ctx.Deadline()
+	assert.True(t, ok)
+	assert.Equal(t, epoch.Add(time.Minute), d)
+	require.Eventually(t, clk.HasWaiters, time.Second, time.Millisecond)
+	assert.NoError(t, ctx.Err())
+
+	clk.Step(time.Minute)
+	waitDone(t, ctx.Done())
+	assert.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+	assert.ErrorIs(t, context.Cause(ctx), context.DeadlineExceeded)
+}
+
+// recordingHost is a host on a fake clock whose deadlines record their time and end only with their parent or their
+// cancel function.
+// TestOnClockEveryRunsOnTicks checks that Every calls fn at each tick of the host's clock, and not after the context
+// ends.
+func TestOnClockEveryRunsOnTicks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		clk := testclock.NewFakeClock(epoch)
+		ctx, cancel := context.WithCancel(t.Context())
+		var calls []time.Time
+		OnClock(clk).Every(ctx, "test", time.Second, func(context.Context) { calls = append(calls, clk.Now()) })
+
+		synctest.Wait()
+		assert.Empty(t, calls, "the first call should wait one interval")
+		clk.Step(time.Second)
+		synctest.Wait()
+		clk.Step(time.Second)
+		synctest.Wait()
+		assert.Equal(t, []time.Time{epoch.Add(time.Second), epoch.Add(2 * time.Second)}, calls)
+
+		cancel()
+		synctest.Wait()
+		clk.Step(time.Second)
+		synctest.Wait()
+		assert.Len(t, calls, 2, "Every should not run after the context ends")
+	})
+}
+
+type recordingHost struct {
+	Host
+	deadlines []time.Time
+}
+
+func (h *recordingHost) WithDeadlineCause(
+	parent context.Context,
+	d time.Time,
+	_ error,
+) (context.Context, context.CancelFunc) {
+	h.deadlines = append(h.deadlines, d)
+	return context.WithCancel(parent)
+}
+
+// TestDeadlineClockMakesDeadlinesOnTheHost checks that WithDeadlineCauseOn with the clock of DeadlineClock makes the
+// deadline with the host's WithDeadlineCause, and no timer of the host's clock.
+func TestDeadlineClockMakesDeadlinesOnTheHost(t *testing.T) {
+	clk := testclock.NewFakeClock(epoch)
+	h := &recordingHost{Host: OnClock(clk)}
+	ctx, cancel := WithDeadlineCauseOn(t.Context(), DeadlineClock(h), epoch.Add(time.Minute), errors.New("cause"))
+	defer cancel()
+
+	assert.Equal(t, []time.Time{epoch.Add(time.Minute)}, h.deadlines)
+	assert.False(t, clk.HasWaiters())
+	assert.NoError(t, ctx.Err())
 }

@@ -215,7 +215,7 @@ type Runner struct {
 	grpcListener   net.Listener
 	healthListener net.Listener
 
-	// clock is the clock of flow control; nil means the wall clock.
+	// clock is the clock of flow control; nil means the clock of the host in the context.
 	clock clock.WithTicker
 }
 
@@ -242,10 +242,10 @@ func (r *Runner) WithCustomCollectors(collectors ...prometheus.Collector) *Runne
 }
 
 // WithClock sets the clock that flow control reads: its enqueue times, request deadlines, queue TTLs and tickers.
-// A program that embeds the runner, such as a simulator, sets it to run flow control on its own time.
 // If clk has the method WithDeadlineCause(context.Context, time.Time, error) (context.Context, context.CancelFunc),
 // flow control makes its request deadlines with it; otherwise a timer of clk ends them.
-// The default is the wall clock.
+// Without it, flow control runs on the host of the context given to Run (hosting.From), which is the wall clock unless
+// the program that embeds the runner sets one.
 func (r *Runner) WithClock(clk clock.WithTicker) *Runner {
 	r.clock = clk
 	return r
@@ -1113,7 +1113,11 @@ func (r *Runner) initAdmissionControl(
 	}
 	endpointCandidates = requestcontrol.NewCachedEndpointCandidates(ctx, endpointCandidates, 50*time.Millisecond)
 	setupLog.Info("Initializing Flow Control layer")
-	registry := fcregistry.NewFlowRegistry(eppConfig.FlowControlConfig.Registry, setupLog, fcregistry.WithClock(r.clock), fcregistry.WithRuntime(hosting.From(ctx)))
+	flowClock := r.clock
+	if flowClock == nil {
+		flowClock = hosting.DeadlineClock(hosting.From(ctx))
+	}
+	registry := fcregistry.NewFlowRegistry(eppConfig.FlowControlConfig.Registry, setupLog, fcregistry.WithClock(flowClock), fcregistry.WithRuntime(hosting.RuntimeFrom(ctx)))
 
 	deps := fccontroller.Deps{
 		Registry:            registry,
@@ -1121,7 +1125,7 @@ func (r *Runner) initAdmissionControl(
 		EndpointCandidates:  endpointCandidates,
 		UsageLimitPolicy:    eppConfig.FlowControlConfig.UsageLimitPolicy,
 		BandSelectionPolicy: eppConfig.FlowControlConfig.BandSelectionPolicy,
-		Clock:               r.clock,
+		Clock:               flowClock,
 	}
 
 	var requestEvictor *fceviction.RequestEvictor

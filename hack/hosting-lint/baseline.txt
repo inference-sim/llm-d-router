@@ -22,6 +22,10 @@
 #     simulator refuses or does not host (predicted latency, discovered render capabilities).
 #   pool.go Shutdown: the kvevents Pool's workers are baselined at Pool.Start; the hosted router
 #     feeds KV events through pkg/embed/kvevents.go and does not start the Pool.
+#   processor.go waitForCleanup: upstream code (llm-d/llm-d-router#5138) that parks on the cleanup sweep
+#     before it waits, without the park-joins marker.
+# controller.go NewFlowController clock.RealClock: the default for a caller with no clock; the runner always
+#   passes the clock of the host in its context.
 cmd/epp/runner/rungroup.go	groupRunner.Run	errgroup.Group.Go	1	eg.Go(func() error {
 cmd/epp/runner/rungroup.go	groupRunner.Run	errgroup.Group.Wait	1	return eg.Wait()
 cmd/epp/runner/runner.go	Runner.setup	go-statement	1	go func() {
@@ -42,7 +46,6 @@ pkg/epp/config/loader/configloader.go	buildSchedulerConfig	range-map	1	for name,
 pkg/epp/config/loader/configloader.go	loadFeatureConfig	range-map	1	for gate, defaultValue := range registeredFeatureGates {
 pkg/epp/config/loader/defaults.go	ensureSchedulingLayer	range-map	1	for _, p := range allPlugins {
 pkg/epp/config/loader/defaults.go	ensureSchedulingLayer	range-map	2	for name, p := range allPlugins {
-pkg/epp/datalayer/collector.go	Collector.Start	go-statement	1	go c.run(ctx, ticker, ep, dispatchers)
 pkg/epp/datalayer/collector.go	NewTimeTicker	time.NewTicker	1	Ticker: time.NewTicker(d),
 pkg/epp/datalayer/cross_replica_publisher.go	crossReplicaPublisher.delete	context.WithTimeout	1	ctx, cancel := context.WithTimeout(ctx, p.publishTimeout)
 pkg/epp/datalayer/cross_replica_publisher.go	crossReplicaPublisher.publish	sync.WaitGroup.Go	1	wg.Go(func() {
@@ -95,6 +98,7 @@ pkg/epp/flowcontrol/contracts/mocks/mocks.go	MockManagedQueue.ByteSize	range-map
 pkg/epp/flowcontrol/contracts/mocks/mocks.go	MockManagedQueue.Cleanup	range-map	1	for handle, item := range m.items {
 pkg/epp/flowcontrol/contracts/mocks/mocks.go	MockManagedQueue.Drain	range-map	1	for _, item := range m.items {
 pkg/epp/flowcontrol/contracts/mocks/mocks.go	MockManagedQueue.Peek	range-map	1	for _, item := range m.items {
+pkg/epp/flowcontrol/controller/controller.go	NewFlowController	clock.RealClock	1	deps.Clock = clock.RealClock{}
 pkg/epp/flowcontrol/controller/internal/item.go	FlowItem.finalizeInternal	time.Since	1	duration := time.Since(fi.enqueueTime)
 pkg/epp/flowcontrol/controller/internal/processor.go	Processor.dispatchCycle	time.Now	1	dispatchCycleStart := time.Now()
 pkg/epp/flowcontrol/controller/internal/processor.go	Processor.dispatchCycle	time.Since	1	metrics.RecordFlowControlDispatchCycleDuration(time.Since(dispatchCycleStart))
@@ -102,6 +106,7 @@ pkg/epp/flowcontrol/controller/internal/processor.go	Processor.enqueue	time.Now	
 pkg/epp/flowcontrol/controller/internal/processor.go	Processor.enqueue	time.Since	1	metrics.RecordFlowControlRequestEnqueueDuration(key.ID, priorityStr, outcomeStr, time.Since(startTime))
 pkg/epp/flowcontrol/controller/internal/processor.go	Processor.processAllQueuesConcurrently	sync.WaitGroup.Go	1	wg.Go(func() {
 pkg/epp/flowcontrol/controller/internal/processor.go	Processor.processAllQueuesConcurrently	sync.WaitGroup.Wait	1	wg.Wait() // Wait for all workers to finish.
+pkg/epp/flowcontrol/controller/internal/processor.go	Processor.waitForCleanup	sync.WaitGroup.Wait	1	p.wg.Wait()
 pkg/epp/flowcontrol/controller/internal/reclamation.go	ReclamationController.sweepTimeoutsLocked	range-map	1	for requestID, r := range c.outstanding {
 pkg/epp/flowcontrol/registry/config.go	Config.Clone	range-map	1	for prio, band := range c.PriorityBands {
 pkg/epp/flowcontrol/registry/config.go	Config.validate	range-map	1	for _, band := range c.PriorityBands {

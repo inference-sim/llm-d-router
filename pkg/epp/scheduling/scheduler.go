@@ -99,7 +99,7 @@ func (s *Scheduler) Schedule(ctx context.Context, request *fwksched.InferenceReq
 		}
 
 		names := slices.Collect(maps.Keys(profiles))
-		if hosting.From(ctx).Hosted() {
+		if hosting.RuntimeFrom(ctx).Hosted() {
 			// A hosted runtime runs profiles in name order so plugin side effects are reproducible.
 			slices.Sort(names)
 		}
