@@ -281,8 +281,7 @@ func (s *HTTPDataSource[T]) Poll(ctx context.Context, ep fwkdl.Endpoint) (T, err
 // in LlmdDataLayerExtractErrorsTotal and do NOT surface as a returned error.
 // This keeps the collector's poll/extract counters cleanly separated.
 func (s *HTTPDataSource[T]) Dispatch(ctx context.Context, ep fwkdl.Endpoint) error {
-	rt := hosting.From(ctx)
-	pollCtx, cancelPoll := rt.WithTimeout(ctx, defaultStepTimeout)
+	pollCtx, cancelPoll := hosting.From(ctx).WithTimeout(ctx, defaultStepTimeout)
 	data, err := s.Poll(pollCtx, ep)
 	cancelPoll()
 	if err != nil {
@@ -296,7 +295,7 @@ func (s *HTTPDataSource[T]) Dispatch(ctx context.Context, ep fwkdl.Endpoint) err
 		if ctx.Err() != nil {
 			return nil
 		}
-		extCtx, cancelExt := rt.WithTimeout(ctx, defaultStepTimeout)
+		extCtx, cancelExt := hosting.From(ctx).WithTimeout(ctx, defaultStepTimeout)
 		s.runExtractor(extCtx, ext, in)
 		cancelExt()
 	}

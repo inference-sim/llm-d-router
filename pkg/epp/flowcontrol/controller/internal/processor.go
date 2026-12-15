@@ -111,10 +111,11 @@ type Processor struct {
 	order []int
 
 	// wg is used to wait for background tasks (cleanup sweep) to complete on shutdown.
-	wg             sync.WaitGroup
+	wg sync.WaitGroup
+	// cleanupDone is set as the cleanup sweep returns, so that Park can ask whether wg is done.
+	cleanupDone    atomic.Bool
 	isShuttingDown atomic.Bool
 	shutdownOnce   sync.Once
-	cleanupDone    atomic.Bool // set as the cleanup sweep returns; see waitForCleanup
 
 	// dropCounts accumulates non-dispatched request outcomes between periodic summary flushes.
 	// Written by both the main Run goroutine (enqueue, shutdown) and the runCleanupSweep goroutine (sweep),
@@ -161,7 +162,7 @@ func NewProcessor(
 		cleanupSweepInterval: cleanupSweepInterval,
 		logger:               logger,
 		lifecycleCtx:         ctx,
-		hosted:               hosting.From(ctx).Hosted(),
+		hosted:               hosting.RuntimeFrom(ctx).Hosted(),
 		enqueueChan:          make(chan *FlowItem, enqueueChannelBufferSize),
 		reclamation:          reclamation,
 	}
@@ -233,9 +234,9 @@ func (p *Processor) Run(ctx context.Context) {
 	p.logger.V(logutil.DEFAULT).Info("Processor run loop starting.")
 	defer p.logger.V(logutil.DEFAULT).Info("Processor run loop stopped.")
 
-	rt := hosting.From(ctx)
+	host := hosting.From(ctx)
 	p.wg.Add(1)
-	rt.Go(func() { p.runCleanupSweep(ctx) })
+	host.Go(func() { p.runCleanupSweep(ctx) })
 
 	// Create a ticker for periodic dispatch attempts to avoid tight loops
 	dispatchTicker := p.clock.NewTicker(time.Millisecond)
@@ -261,20 +262,21 @@ func (p *Processor) Run(ctx context.Context) {
 	//     ensuring that queued work is processed even when no new items arrive.
 	//  4. Priority Band Updates: Applies control-plane priority band topology changes.
 	//  5. Registry GC: Periodically garbage-collects idle flows and priority bands.
+	ready := func() bool {
+		return ctx.Err() != nil || len(p.enqueueChan) > 0 || len(dispatchTicker.C()) > 0 ||
+			len(priorityBandUpdateCh) > 0 || len(gcCh) > 0
+	}
 	for {
-		rt.Park(func() bool {
-			return ctx.Err() != nil || len(p.enqueueChan) > 0 || len(dispatchTicker.C()) > 0 ||
-				len(priorityBandUpdateCh) > 0 || len(gcCh) > 0
-		})
+		host.Park(ready)
 		select {
 		case <-ctx.Done():
 			p.shutdown()
-			p.waitForCleanup(rt)
+			p.waitForCleanup(host)
 			return
 		case item, ok := <-p.enqueueChan:
 			if !ok { // Should not happen in practice, but is a clean shutdown signal.
 				p.shutdown()
-				p.waitForCleanup(rt)
+				p.waitForCleanup(host)
 				return
 			}
 			// This is a safeguard against logic errors in the distributor.
@@ -722,9 +724,10 @@ func (p *Processor) runCleanupSweep(ctx context.Context) {
 	ticker := p.clock.NewTicker(p.cleanupSweepInterval)
 	defer ticker.Stop()
 
-	rt := hosting.From(ctx)
+	host := hosting.From(ctx)
+	ready := func() bool { return ctx.Err() != nil || len(ticker.C()) > 0 }
 	for {
-		rt.Park(func() bool { return ctx.Err() != nil || len(ticker.C()) > 0 })
+		host.Park(ready)
 		select {
 		case <-ctx.Done():
 			return
@@ -733,6 +736,12 @@ func (p *Processor) runCleanupSweep(ctx context.Context) {
 			p.flushDropSummary()
 		}
 	}
+}
+
+// waitForCleanup waits for the cleanup sweep to return.
+func (p *Processor) waitForCleanup(host hosting.Host) {
+	host.Park(p.cleanupDone.Load)
+	p.wg.Wait()
 }
 
 // sweepFinalizedItems performs a single scan of all queues, evicting items that have exhausted the queue-wait budget in

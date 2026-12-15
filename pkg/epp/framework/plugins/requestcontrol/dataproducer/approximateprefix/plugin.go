@@ -196,12 +196,13 @@ func newDataProducer(ctx context.Context, name string, config config, handle plu
 
 // CleanUpInactivePods starts a goroutine that periodically removes inactive pods from the indexer.
 func (p *dataProducer) CleanUpInactivePods(ctx context.Context, handle plugin.Handle) {
-	rt := hosting.From(ctx)
-	ticker := rt.Clock().NewTicker(podActiveCheckInterval)
+	host := hosting.From(ctx)
+	ticker := host.Clock().NewTicker(podActiveCheckInterval)
 	defer ticker.Stop()
 
+	ready := func() bool { return ctx.Err() != nil || len(ticker.C()) > 0 }
 	for {
-		rt.Park(func() bool { return ctx.Err() != nil || len(ticker.C()) > 0 })
+		host.Park(ready)
 		select {
 		case <-ctx.Done():
 			return

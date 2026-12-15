@@ -138,7 +138,7 @@ func (p *ProbabilisticAdmitter) Admit(ctx context.Context, request *fwksched.Inf
 	prob := math.Min(math.Pow(saturation, p.power)*p.k, 1.0)
 
 	randFn := p.randFn
-	if rt := hosting.From(ctx); rt.Hosted() {
+	if rt := hosting.RuntimeFrom(ctx); rt.Hosted() {
 		randFn = rt.Rand("probabilistic-admitter").Float64
 	}
 	if randFn() < prob {

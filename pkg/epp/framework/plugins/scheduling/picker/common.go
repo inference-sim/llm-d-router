@@ -96,7 +96,7 @@ type pickerRandKey struct{}
 // RandFor returns the picker random source of the runtime on ctx: PickerRand for a process, or a
 // per-runtime source drawn from the runtime's "picker" stream for a hosted runtime.
 func RandFor(ctx context.Context) *lockedRand {
-	rt := hosting.From(ctx)
+	rt := hosting.RuntimeFrom(ctx)
 	if !rt.Hosted() {
 		return PickerRand
 	}

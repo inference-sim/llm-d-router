@@ -360,7 +360,7 @@ func (p *SchedulerProfile) runPickerPlugin(ctx context.Context, request *fwksche
 		scoredEndpoints[i] = &storage[i]
 		i++
 	}
-	if rt := hosting.From(ctx); rt.Hosted() {
+	if rt := hosting.RuntimeFrom(ctx); rt.Hosted() {
 		// Map iteration order is the tie order pickers see. A hosted runtime replaces it with a
 		// seeded shuffle of a sorted order, which is uniformly random and reproducible.
 		slices.SortFunc(scoredEndpoints, func(a, b *fwksched.ScoredEndpoint) int {

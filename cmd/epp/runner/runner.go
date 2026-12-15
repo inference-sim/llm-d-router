@@ -39,6 +39,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
+	"k8s.io/utils/clock"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
@@ -213,6 +214,9 @@ type Runner struct {
 	// on them instead of binding opts.GRPCPort / opts.GRPCHealthPort.
 	grpcListener   net.Listener
 	healthListener net.Listener
+
+	// clock is the clock of flow control; nil means the clock of the host in the context.
+	clock clock.WithTicker
 }
 
 // WithExecutableName sets the name of the executable containing the runner.
@@ -234,6 +238,16 @@ func (r *Runner) WithSchedulerConfig(schedulerConfig *scheduling.SchedulerConfig
 
 func (r *Runner) WithCustomCollectors(collectors ...prometheus.Collector) *Runner {
 	r.customCollectors = collectors
+	return r
+}
+
+// WithClock sets the clock that flow control reads: its enqueue times, request deadlines, queue TTLs and tickers.
+// If clk has the method WithDeadlineCause(context.Context, time.Time, error) (context.Context, context.CancelFunc),
+// flow control makes its request deadlines with it; otherwise a timer of clk ends them.
+// Without it, flow control runs on the host of the context given to Run (hosting.From), which is the wall clock unless
+// the program that embeds the runner sets one.
+func (r *Runner) WithClock(clk clock.WithTicker) *Runner {
+	r.clock = clk
 	return r
 }
 
@@ -1099,7 +1113,11 @@ func (r *Runner) initAdmissionControl(
 	}
 	endpointCandidates = requestcontrol.NewCachedEndpointCandidates(ctx, endpointCandidates, 50*time.Millisecond)
 	setupLog.Info("Initializing Flow Control layer")
-	registry := fcregistry.NewFlowRegistry(eppConfig.FlowControlConfig.Registry, setupLog, fcregistry.WithRuntime(hosting.From(ctx)))
+	flowClock := r.clock
+	if flowClock == nil {
+		flowClock = hosting.DeadlineClock(hosting.From(ctx))
+	}
+	registry := fcregistry.NewFlowRegistry(eppConfig.FlowControlConfig.Registry, setupLog, fcregistry.WithClock(flowClock), fcregistry.WithRuntime(hosting.RuntimeFrom(ctx)))
 
 	deps := fccontroller.Deps{
 		Registry:            registry,
@@ -1107,6 +1125,7 @@ func (r *Runner) initAdmissionControl(
 		EndpointCandidates:  endpointCandidates,
 		UsageLimitPolicy:    eppConfig.FlowControlConfig.UsageLimitPolicy,
 		BandSelectionPolicy: eppConfig.FlowControlConfig.BandSelectionPolicy,
+		Clock:               flowClock,
 	}
 
 	var requestEvictor *fceviction.RequestEvictor

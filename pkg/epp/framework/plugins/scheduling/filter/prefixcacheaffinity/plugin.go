@@ -203,7 +203,7 @@ func (p *Plugin) Filter(ctx context.Context, request *fwksched.InferenceRequest,
 
 	// Exploration: skip the gate with configured probability.
 	explore := rand.Float64 //#nosec G404 -- exploration sampling, not security-sensitive
-	if rt := hosting.From(ctx); rt.Hosted() {
+	if rt := hosting.RuntimeFrom(ctx); rt.Hosted() {
 		explore = rt.Rand(PluginType).Float64
 	}
 	if explore() < p.config.ExplorationProbability {

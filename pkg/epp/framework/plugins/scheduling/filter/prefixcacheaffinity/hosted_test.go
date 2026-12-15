@@ -44,7 +44,7 @@ func (r *streamRuntime) Rand(name string) hosting.Rand {
 // explorations runs n filter decisions under a hosted runtime of the given seed and records which
 // skipped the gate (kept both endpoints).
 func explorations(seed uint64, n int) ([]bool, *streamRuntime) {
-	rt := &streamRuntime{Runtime: hosting.Real, seed: seed, streams: map[string]*rand.Rand{}}
+	rt := &streamRuntime{Runtime: hosting.RealRuntime, seed: seed, streams: map[string]*rand.Rand{}}
 	ctx := hosting.Into(context.Background(), rt)
 	p := newTestPlugin(Config{AffinityThreshold: 0.80, ExplorationProbability: 0.5})
 	out := make([]bool, n)

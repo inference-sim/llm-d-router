@@ -137,6 +137,7 @@ type SessionIDHeader struct {
 	mu          sync.Mutex
 	bindings    sync.Map // session identifier -> binding
 	pluginState *plugin.PluginState
+	host        hosting.Host
 }
 
 // Consumes declares the request attributes the configured sources read. They
@@ -181,8 +182,9 @@ func NewSessionIDHeader(config SessionIDConfig, profileName string, pluginKey pl
 		ttl:           time.Duration(config.EvictionTTLSeconds * float64(time.Second)),
 		sweepInterval: time.Duration(config.EvictionSweepSeconds * float64(time.Second)),
 		pluginState:   plugin.NewPluginState(handle.Context()),
+		host:          hosting.From(handle.Context()),
 	}
-	hosting.From(handle.Context()).Go(func() { s.runEviction(handle.Context(), s.sweepInterval) })
+	s.host.Go(func() { s.runEviction(handle.Context(), s.sweepInterval) })
 	return s
 }
 
@@ -306,7 +308,7 @@ func (s *SessionIDHeader) PreRequest(ctx context.Context, request *scheduling.In
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	fresh := binding{podName: podName, lastSeen: hosting.Now(ctx)}
+	fresh := binding{podName: podName, lastSeen: s.host.Now()}
 	existingValue, loaded := s.bindings.LoadOrStore(sessionID, fresh)
 	if !loaded {
 		log.FromContext(ctx).V(logging.DEBUG).Info("Session affinity - bound session to pod",
@@ -372,17 +374,17 @@ func (s *SessionIDHeader) expired(lastSeen, now time.Time) bool {
 
 // runEviction drops bindings unused for longer than the TTL until ctx is cancelled.
 func (s *SessionIDHeader) runEviction(ctx context.Context, interval time.Duration) {
-	rt := hosting.From(ctx)
-	ticker := rt.Clock().NewTicker(interval)
+	ticker := s.host.Clock().NewTicker(interval)
 	defer ticker.Stop()
 
+	ready := func() bool { return ctx.Err() != nil || len(ticker.C()) > 0 }
 	for {
-		rt.Park(func() bool { return ctx.Err() != nil || len(ticker.C()) > 0 })
+		s.host.Park(ready)
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C():
-			now := rt.Now()
+			now := s.host.Now()
 			s.bindings.Range(func(key, value any) bool {
 				b, ok := value.(binding)
 				if !ok {

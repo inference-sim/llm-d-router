@@ -40,6 +40,7 @@ import (
 	"github.com/llm-d/llm-d-router/internal/runnable"
 	tlsutil "github.com/llm-d/llm-d-router/internal/tls"
 	"github.com/llm-d/llm-d-router/pkg/common"
+	"github.com/llm-d/llm-d-router/pkg/common/hosting"
 	"github.com/llm-d/llm-d-router/pkg/epp/controller"
 	datalayerlogger "github.com/llm-d/llm-d-router/pkg/epp/datalayer/logger"
 	"github.com/llm-d/llm-d-router/pkg/epp/datastore"
@@ -255,6 +256,9 @@ func (r *ExtProcServerRunner) AsRunnable(logger logr.Logger) manager.Runnable {
 		logger.Info("server TLS", "tls", r.SecureServing, "cert_path", r.CertPath)
 
 		var grpcOpts []grpc.ServerOption
+		if h := hosting.From(ctx); h != hosting.Real() {
+			grpcOpts = append(grpcOpts, grpc.ChainStreamInterceptor(hostingStreamInterceptor(h)))
+		}
 		if creds != nil {
 			grpcOpts = append(grpcOpts, grpc.Creds(creds))
 		}

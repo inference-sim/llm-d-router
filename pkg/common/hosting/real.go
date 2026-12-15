@@ -17,52 +17,16 @@ limitations under the License.
 package hosting
 
 import (
-	"context"
 	"math/rand/v2"
 	"sync"
-	"time"
-
-	"k8s.io/utils/clock"
 )
 
-// Real is the Runtime of a router running as a process: the wall clock, goroutines, tickers and
-// process-wide randomness.
-var Real Runtime = realRuntime{}
+// RealRuntime is the Runtime of a router running as a process: the Real host and process-wide randomness.
+var RealRuntime Runtime = realRuntime{}
 
-type realRuntime struct{}
+type realRuntime struct{ realHost }
 
 var realLocals sync.Map
-
-func (realRuntime) Now() time.Time { return time.Now() } //blis:wallclock-ok Real runtime
-
-func (realRuntime) Clock() clock.WithTicker { return clock.RealClock{} }
-
-func (realRuntime) Go(fn func()) { go fn() }
-
-func (realRuntime) Every(ctx context.Context, _ string, interval time.Duration, fn func(context.Context)) {
-	go func() {
-		ticker := time.NewTicker(interval) //blis:wallclock-ok Real runtime
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				fn(ctx)
-			}
-		}
-	}()
-}
-
-func (realRuntime) WithTimeout(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(parent, timeout) //blis:wallclock-ok Real runtime
-}
-
-func (realRuntime) WithDeadlineCause(parent context.Context, deadline time.Time, cause error) (context.Context, context.CancelFunc) {
-	return context.WithDeadlineCause(parent, deadline, cause) //blis:wallclock-ok Real runtime
-}
-
-func (realRuntime) Park(func() bool) {}
 
 func (realRuntime) Rand(string) Rand { return globalRand{} }
 

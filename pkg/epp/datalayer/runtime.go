@@ -488,10 +488,11 @@ func (r *Runtime) NewEndpoint(ctx context.Context, endpointMetadata *fwkdl.Endpo
 	}
 
 	var err error
-	if rt := hosting.From(ctx); rt.Hosted() {
+	if rt := hosting.RuntimeFrom(ctx); rt.Hosted() {
 		err = collector.startHosted(ctx, rt, r.pollingInterval, endpoint, dispatchers)
 	} else {
-		err = collector.Start(ctx, NewTimeTicker(r.pollingInterval), endpoint, dispatchers)
+		ticker := clockTicker{hosting.From(ctx).Clock().NewTicker(r.pollingInterval)}
+		err = collector.Start(ctx, ticker, endpoint, dispatchers)
 	}
 	if err != nil {
 		logger.Error(err, "failed to start collector for endpoint", "endpoint", key)

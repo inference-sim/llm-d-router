@@ -14,131 +14,161 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package hosting is the seam through which the router reads time, starts
-// background work, blocks on other work, and draws randomness.
+// Package hosting is the seam through which a program that embeds EPP, such as a simulator, hosts it: the clock that
+// EPP reads, the context deadlines it makes, and its background work. The host travels in the context that EPP is given (Into), and EPP reads
+// it with From. A context without a host gives the wall clock (Real), so EPP behaves as it does without this package.
 //
-// A Runtime travels on the context. Code that has no Runtime on its context
-// gets Real, which is the wall clock, goroutines, tickers and process-wide
-// randomness. A host that embeds the router (for example a discrete-event
-// simulator) installs its own Runtime with Into before it constructs any
-// router component, and every router decision then reads the host's clock and
-// randomness and runs on the host's schedule.
-//
-// The seam changes how the router is hosted, never what it decides: the Real
-// Runtime reproduces the behavior the router has without the seam.
+// Building with the tag hostingstrict makes From panic on a context without a host, so a host's tests find a code path
+// that lost the host and would read the wall clock.
 package hosting
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 	"time"
 
 	"k8s.io/utils/clock"
 )
 
-// Runtime is the hosting environment of a router instance.
-type Runtime interface {
-	// Now returns the current time.
+// Host is the environment that EPP runs in.
+type Host interface {
+	// Now returns the current time of the host's clock.
 	Now() time.Time
 
-	// Clock returns the runtime clock for components that take a clock.WithTicker.
+	// Clock returns the host's clock, for code that takes a clock.WithTicker.
 	Clock() clock.WithTicker
 
-	// Go runs fn concurrently with the caller. A hosted runtime may instead run fn to completion
-	// before Go returns.
-	Go(fn func())
-
-	// Every calls fn every interval until ctx is done. The first call happens one interval after
-	// Every is called. name identifies the loop to the runtime. Every does not block.
-	Every(ctx context.Context, name string, interval time.Duration, fn func(context.Context))
-
-	// WithTimeout is context.WithTimeout on the runtime clock.
+	// WithTimeout is context.WithTimeout on the host's clock.
 	WithTimeout(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
 
-	// WithDeadlineCause is context.WithDeadlineCause on the runtime clock.
+	// WithDeadlineCause is context.WithDeadlineCause on the host's clock.
 	WithDeadlineCause(parent context.Context, deadline time.Time, cause error) (context.Context, context.CancelFunc)
 
-	// Park is called by a goroutine immediately before it blocks waiting for work that runs
-	// elsewhere in the router. ready reports whether that work has happened; the goroutine then
-	// blocks only if ready returns false. A hosted runtime uses Park to hand control to the work
-	// the goroutine waits for.
+	// Go runs fn concurrently with the caller. A host may run fn to completion before Go returns.
+	Go(fn func())
+
+	// Every calls fn every interval until ctx is done. The first call is one interval after Every is called. name
+	// identifies the loop to the host. Every does not block.
+	Every(ctx context.Context, name string, interval time.Duration, fn func(context.Context))
+
+	// Park is called by a goroutine just before it waits for work that runs elsewhere in EPP. ready reports whether
+	// that work has happened; the goroutine waits only if it returns false. A host that runs EPP's work itself, one
+	// piece at a time, uses Park to run the work that the goroutine waits for. The wall-clock host returns at once.
 	Park(ready func() bool)
-
-	// Rand returns the named random stream.
-	Rand(stream string) Rand
-
-	// Local returns the value stored under key, storing init() first if there is none. It holds
-	// state that is process-wide under Real and per-runtime under a hosted runtime.
-	Local(key any, init func() any) any
-
-	// Hosted reports whether a host drives the router's background work. When true, loops that
-	// the router would run on their own goroutines are driven by the host instead.
-	Hosted() bool
 }
 
-// Rand is a source of random numbers.
-type Rand interface {
-	Float64() float64
-	IntN(n int) int
-	Shuffle(n int, swap func(i, j int))
+type hostKey struct{}
+
+// Into returns a copy of ctx that carries h.
+func Into(ctx context.Context, h Host) context.Context {
+	return context.WithValue(ctx, hostKey{}, h)
 }
 
-type contextKey struct{}
-
-// Into returns a copy of ctx that carries rt.
-func Into(ctx context.Context, rt Runtime) context.Context {
-	return context.WithValue(ctx, contextKey{}, rt)
-}
-
-// From returns the Runtime carried by ctx, or Real if ctx carries none or is nil.
-func From(ctx context.Context) Runtime {
-	if ctx != nil {
-		if rt, ok := ctx.Value(contextKey{}).(Runtime); ok {
-			return rt
-		}
+// From returns the host that ctx carries, or Real when it carries none.
+func From(ctx context.Context) Host {
+	if h, ok := ctx.Value(hostKey{}).(Host); ok {
+		return h
 	}
-	return Real
+	return missingHost()
 }
 
-// Now returns From(ctx).Now().
+// Now returns the current time of the host that ctx carries.
 func Now(ctx context.Context) time.Time {
 	return From(ctx).Now()
 }
 
-// Since returns the time elapsed on the runtime clock of ctx since t.
+// Since returns the time elapsed since t on the clock of the host that ctx carries.
 func Since(ctx context.Context, t time.Time) time.Duration {
 	return From(ctx).Now().Sub(t)
 }
 
-// RoundTripper is implemented by a Runtime that serves the router's outbound HTTP requests itself,
-// for example a simulator that plays the model servers.
-type RoundTripper interface {
-	RoundTrip(*http.Request) (*http.Response, error)
+// Real returns the host of a process that runs EPP on its own: the wall clock and the deadlines of package context.
+func Real() Host { return realHost{} }
+
+type realHost struct{}
+
+func (realHost) Now() time.Time          { return time.Now() }
+func (realHost) Clock() clock.WithTicker { return clock.RealClock{} }
+
+func (realHost) WithTimeout(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, timeout)
 }
 
-// Transport returns base wrapped so that a request whose context carries a hosted Runtime that
-// implements RoundTripper is served by that Runtime instead of the network.
-func Transport(base http.RoundTripper) http.RoundTripper {
-	return hostedTransport{base: base}
+func (realHost) WithDeadlineCause(
+	parent context.Context,
+	deadline time.Time,
+	cause error,
+) (context.Context, context.CancelFunc) {
+	return context.WithDeadlineCause(parent, deadline, cause)
 }
 
-type hostedTransport struct{ base http.RoundTripper }
+func (realHost) Go(fn func()) { go fn() }
 
-func (t hostedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if rt := From(r.Context()); rt.Hosted() {
-		if server, ok := rt.(RoundTripper); ok {
-			return server.RoundTrip(r)
+func (realHost) Every(ctx context.Context, _ string, interval time.Duration, fn func(context.Context)) {
+	every(ctx, clock.RealClock{}, interval, fn)
+}
+
+func (realHost) Park(func() bool) {}
+
+// OnClock returns a host on clk: its time, deadlines that a timer of clk ends (WithDeadlineCauseOn), and goroutines
+// and loops on tickers of clk. Tests use it with a fake clock.
+func OnClock(clk clock.WithTicker) Host { return clockHost{clk: clk} }
+
+type clockHost struct{ clk clock.WithTicker }
+
+func (h clockHost) Now() time.Time          { return h.clk.Now() }
+func (h clockHost) Clock() clock.WithTicker { return h.clk }
+
+func (h clockHost) WithTimeout(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return WithDeadlineCauseOn(parent, h.clk, h.clk.Now().Add(timeout), nil)
+}
+
+func (h clockHost) WithDeadlineCause(
+	parent context.Context,
+	deadline time.Time,
+	cause error,
+) (context.Context, context.CancelFunc) {
+	return WithDeadlineCauseOn(parent, h.clk, deadline, cause)
+}
+
+func (clockHost) Go(fn func()) { go fn() }
+
+func (h clockHost) Every(ctx context.Context, _ string, interval time.Duration, fn func(context.Context)) {
+	every(ctx, h.clk, interval, fn)
+}
+
+func (clockHost) Park(func() bool) {}
+
+// every calls fn on a goroutine at each tick of a ticker of clk until ctx is done.
+func every(ctx context.Context, clk clock.WithTicker, interval time.Duration, fn func(context.Context)) {
+	ticker := clk.NewTicker(interval)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C():
+				fn(ctx)
+			}
 		}
-		// A hosted router never reaches the network: its runtime owns time and outbound I/O.
-		return nil, fmt.Errorf("hosting: the hosted runtime does not serve HTTP; refusing %s %s", r.Method, r.URL)
-	}
-	return t.base.RoundTrip(r)
+	}()
 }
 
-// CloseIdleConnections forwards to the base transport, as http.Client.CloseIdleConnections expects.
-func (t hostedTransport) CloseIdleConnections() {
-	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
-		c.CloseIdleConnections()
-	}
+// DeadlineClock returns h's clock with h's WithDeadlineCause, for code that takes a clock and makes its context
+// deadlines on it (WithDeadlineCauseOn), such as flow control.
+func DeadlineClock(h Host) clock.WithTicker {
+	return deadlineClock{WithTicker: h.Clock(), host: h}
+}
+
+type deadlineClock struct {
+	clock.WithTicker
+	host Host
+}
+
+func (c deadlineClock) WithDeadlineCause(
+	parent context.Context,
+	deadline time.Time,
+	cause error,
+) (context.Context, context.CancelFunc) {
+	return c.host.WithDeadlineCause(parent, deadline, cause)
 }

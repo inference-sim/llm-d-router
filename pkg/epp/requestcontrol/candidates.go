@@ -199,7 +199,7 @@ type CachedEndpointCandidates struct {
 	// ttl defines how long a cache entry remains valid.
 	ttl time.Duration
 
-	rt hosting.Runtime
+	rt hosting.Host
 
 	// mu protects the cache map.
 	mu    sync.RWMutex

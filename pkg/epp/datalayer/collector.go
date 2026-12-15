@@ -23,8 +23,10 @@ import (
 	"sync"
 	"time"
 
+	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/llm-d/llm-d-router/pkg/common/hosting"
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
 )
 
@@ -57,6 +59,15 @@ func (t *TimeTicker) Channel() <-chan time.Time {
 	return t.C
 }
 
+// clockTicker implements a Ticker based on a ticker of a clock.WithTicker.
+type clockTicker struct {
+	clock.Ticker
+}
+
+func (t clockTicker) Channel() <-chan time.Time {
+	return t.C()
+}
+
 // Collector runs data collection for a single endpoint.
 //
 // Lifecycle contract: any in-flight write the collection goroutine performs
@@ -66,6 +77,7 @@ func (t *TimeTicker) Channel() <-chan time.Time {
 type Collector struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
+	host   hosting.Host
 	done   chan struct{}
 }
 
@@ -96,18 +108,29 @@ func (c *Collector) Start(ctx context.Context, ticker Ticker, ep fwkdl.Endpoint,
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
-	go c.run(ctx, ticker, ep, dispatchers)
+	c.host = hosting.From(ctx)
+	c.host.Go(func() { c.run(ctx, ticker, ep, dispatchers) })
 	return nil
 }
 
 // Stop cancels the collection goroutine and blocks until it has exited. Idempotent.
 func (c *Collector) Stop() {
 	c.mu.Lock()
-	cancel := c.cancel
+	cancel, host := c.cancel, c.host
 	c.mu.Unlock()
 	if cancel != nil {
 		cancel()
+		host.Park(c.stopped)
 		<-c.done
+	}
+}
+
+func (c *Collector) stopped() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -117,8 +140,11 @@ func (c *Collector) run(ctx context.Context, ticker Ticker, ep fwkdl.Endpoint, d
 		ticker.Stop()
 	}()
 	logger := log.FromContext(ctx).WithValues("endpoint", ep.GetMetadata().GetIPAddress())
+	host := hosting.From(ctx)
 
+	ready := func() bool { return ctx.Err() != nil || len(ticker.Channel()) > 0 }
 	for {
+		host.Park(ready)
 		select {
 		case <-ctx.Done():
 			return
