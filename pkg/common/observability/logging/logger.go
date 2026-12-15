@@ -25,7 +25,6 @@ import (
 	"github.com/go-logr/logr"
 	uberzap "go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 )
@@ -45,13 +44,13 @@ func InitSetupLogging(serviceName string) {
 		zap.Level(atomicLevel),
 		zap.RawZapOpts(uberzap.AddCaller()),
 	)
-	ctrl.SetLogger(logger)
+	log.SetLogger(logger)
 }
 
 func InitLogging(opts *zap.Options) {
 	// Update the shared atomic level so the logger created in InitSetupLogging
 	// (and all loggers derived from it) pick up the new verbosity.
-	// ctrl.SetLogger only fulfills the delegation once, so calling it again
+	// log.SetLogger only fulfills the delegation once, so calling it again
 	// after InitSetupLogging is a no-op. Instead we mutate the atomic level.
 	if opts.Level != nil {
 		switch lvl := opts.Level.(type) {

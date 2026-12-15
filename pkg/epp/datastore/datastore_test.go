@@ -27,6 +27,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datastore/k8sreader"
+
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/stretchr/testify/assert"
@@ -171,7 +173,7 @@ func TestPool(t *testing.T) {
 					Build()
 
 				ds := NewDatastore(context.Background(), epf)
-				_ = ds.PoolSet(context.Background(), fakeClient, poolutil.InferencePoolToEndpointPool(tt.inferencePool))
+				_ = ds.PoolSet(context.Background(), k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(tt.inferencePool))
 				gotPool, gotErr := ds.PoolGet()
 				if diff := cmp.Diff(tt.wantErr, gotErr, cmpopts.EquateErrors()); diff != "" {
 					t.Errorf("Unexpected error diff (+got/-want): %s", diff)
@@ -430,7 +432,7 @@ func TestMetrics(t *testing.T) {
 				WithScheme(scheme).
 				Build()
 			ds := NewDatastore(ctx, epf)
-			_ = ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(inferencePool))
+			_ = ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(inferencePool))
 			for _, pod := range test.storePods {
 				_ = ds.PodUpdateOrAddIfNotExist(ctx, pod)
 			}
@@ -503,7 +505,7 @@ func TestPods(t *testing.T) {
 				ctx := context.Background()
 				ds := NewDatastore(t.Context(), epf)
 				fakeClient := fake.NewFakeClient()
-				if err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(inferencePool)); err != nil {
+				if err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(inferencePool)); err != nil {
 					t.Error(err)
 				}
 				for _, pod := range test.existingPods {
@@ -603,7 +605,7 @@ func TestTargetPortsChange(t *testing.T) {
 					Selector(map[string]string{"app": "vllm"}).ObjRef()
 				initialPool.Spec.TargetPorts = test.initialTargetPorts
 
-				if err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(initialPool)); err != nil {
+				if err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(initialPool)); err != nil {
 					t.Fatalf("Failed to set initial pool: %v", err)
 				}
 
@@ -619,7 +621,7 @@ func TestTargetPortsChange(t *testing.T) {
 					Selector(map[string]string{"app": "vllm"}).ObjRef()
 				updatedPool.Spec.TargetPorts = test.updatedTargetPorts
 
-				if err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(updatedPool)); err != nil {
+				if err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(updatedPool)); err != nil {
 					t.Fatalf("Failed to set updated pool: %v", err)
 				}
 
@@ -823,7 +825,7 @@ func TestEndpointMetadata(t *testing.T) {
 				ctx := context.Background()
 				ds := NewDatastore(t.Context(), epf)
 				fakeClient := fake.NewFakeClient()
-				if err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(test.pool)); err != nil {
+				if err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(test.pool)); err != nil {
 					t.Error(err)
 				}
 				for _, pod := range test.existingPods {
@@ -979,7 +981,7 @@ func TestActivePortFiltering(t *testing.T) {
 				// Use the first pool in the test
 				if len(test.pools) > 0 {
 					pool := test.pools[0]
-					if err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(&pool)); err != nil {
+					if err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(&pool)); err != nil {
 						t.Fatalf("Failed to set pool: %v", err)
 					}
 				}
@@ -1129,7 +1131,7 @@ func TestActivePortEndpointRemoval(t *testing.T) {
 				ds := NewDatastore(ctx, epf)
 
 				// Set up the pool
-				if err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(test.pool)); err != nil {
+				if err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(test.pool)); err != nil {
 					t.Fatalf("Failed to set pool: %v", err)
 				}
 
@@ -1188,7 +1190,7 @@ func TestPodUpdateOrAddIfNotExist_ConcurrentPoolSet(t *testing.T) {
 					Selector(map[string]string{"app": "vllm"}).
 					TargetPorts(8000).ObjRef(),
 			)
-			_ = ds.PoolSet(ctx, fakeClient, pool)
+			_ = ds.PoolSet(ctx, k8sreader.Of(fakeClient), pool)
 
 			pod := &corev1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
@@ -1211,9 +1213,9 @@ func TestPodUpdateOrAddIfNotExist_ConcurrentPoolSet(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				for range 500 {
-					_ = ds.PoolSet(ctx, fakeClient, pool)
-					_ = ds.PoolSet(ctx, fakeClient, nil)
-					_ = ds.PoolSet(ctx, fakeClient, pool)
+					_ = ds.PoolSet(ctx, k8sreader.Of(fakeClient), pool)
+					_ = ds.PoolSet(ctx, k8sreader.Of(fakeClient), nil)
+					_ = ds.PoolSet(ctx, k8sreader.Of(fakeClient), pool)
 				}
 			}()
 
@@ -1469,7 +1471,7 @@ func TestPodUpdateOrAddIfNotExist_RegistrationDropReturnsError(t *testing.T) {
 	ctx := context.Background()
 	factory := &mockEndpointFactory{returnNil: true}
 	ds := NewDatastore(ctx, factory)
-	require.NoError(t, ds.PoolSet(ctx, fake.NewFakeClient(), poolutil.InferencePoolToEndpointPool(inferencePool)))
+	require.NoError(t, ds.PoolSet(ctx, k8sreader.Of(fake.NewFakeClient()), poolutil.InferencePoolToEndpointPool(inferencePool)))
 
 	err := ds.PodUpdateOrAddIfNotExist(ctx, pod1)
 	require.ErrorIs(t, err, errRegistrationDropped)
@@ -1500,12 +1502,12 @@ func TestPoolSet_ResyncRetriedAfterDropError(t *testing.T) {
 	}
 	ds := NewDatastore(ctx, factory)
 
-	err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(inferencePool))
+	err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(inferencePool))
 	require.ErrorIs(t, err, errRegistrationDropped)
 	assert.Empty(t, ds.PodList(AllPodsPredicate))
 
 	fail = false
-	require.NoError(t, ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(inferencePool)))
+	require.NoError(t, ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(inferencePool)))
 	assert.Len(t, ds.PodList(AllPodsPredicate), 1)
 }
 
@@ -1565,7 +1567,7 @@ func TestDatastore_ConcurrentAddRemoveCompleteness(t *testing.T) {
 		},
 	}
 	ds := NewDatastore(ctx, factory)
-	require.NoError(t, ds.PoolSet(ctx, fake.NewFakeClient(), poolutil.InferencePoolToEndpointPool(inferencePool)))
+	require.NoError(t, ds.PoolSet(ctx, k8sreader.Of(fake.NewFakeClient()), poolutil.InferencePoolToEndpointPool(inferencePool)))
 
 	for i := 0; i < 200; i++ {
 		var wg sync.WaitGroup

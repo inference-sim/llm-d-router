@@ -23,10 +23,10 @@ import (
 	"sync"
 	"time"
 
+	metrics "github.com/llm-d/llm-d-router/pkg/common/observability/registry"
 	"github.com/prometheus/client_golang/prometheus"
 	compbasemetrics "k8s.io/component-base/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	metricsutil "github.com/llm-d/llm-d-router/pkg/common/observability/metrics"
 	eppmetrics "github.com/llm-d/llm-d-router/pkg/epp/metrics"

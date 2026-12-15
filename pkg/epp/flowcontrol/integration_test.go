@@ -26,9 +26,9 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	ctrlmetrics "github.com/llm-d/llm-d-router/pkg/common/observability/registry"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
-	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	"github.com/llm-d/llm-d-router/pkg/common/clamp"
 	reqcommon "github.com/llm-d/llm-d-router/pkg/common/request"

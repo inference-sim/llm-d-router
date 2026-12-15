@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datalayer/k8sbind"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -35,7 +37,6 @@ import (
 	crconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	"github.com/llm-d/llm-d-router/pkg/epp/datalayer"
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/datalayer/extractor/mocks"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/datalayer/source/notifications"
@@ -145,7 +146,7 @@ func setupIntegrationTest(t *testing.T, withReconciler bool) *testSetup {
 	gvk := schema.GroupVersionKind{Group: "", Version: "v1", Kind: "Pod"}
 	src := notifications.NewK8sNotificationSource(notifications.NotificationSourceType, "pod-watcher", gvk)
 	extractor := mocks.NewNotificationExtractor("pod-extractor")
-	require.NoError(t, datalayer.BindNotificationSource(src, []fwkdl.NotificationExtractor{extractor}, mgr))
+	require.NoError(t, k8sbind.BindNotificationSource(src, []fwkdl.NotificationExtractor{extractor}, mgr))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testContextTimeout)
 	t.Cleanup(cancel)

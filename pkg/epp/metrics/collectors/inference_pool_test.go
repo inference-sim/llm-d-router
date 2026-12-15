@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datastore/k8sreader"
+
 	promtestutil "github.com/prometheus/client_golang/prometheus/testutil"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -102,7 +104,7 @@ func TestMetricsCollected(t *testing.T) {
 			WithScheme(scheme).
 			Build()
 
-		_ = ds.PoolSet(context.Background(), fakeClient, poolutil.InferencePoolToEndpointPool(inferencePool))
+		_ = ds.PoolSet(context.Background(), k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(inferencePool))
 		_ = ds.PodUpdateOrAddIfNotExist(context.Background(), pod1)
 
 		time.Sleep(1 * time.Second)
@@ -143,7 +145,7 @@ func TestNixlFailureCountersCollected(t *testing.T) {
 		WithScheme(runtime.NewScheme()).
 		Build()
 
-	_ = ds.PoolSet(context.Background(), fakeClient, poolutil.InferencePoolToEndpointPool(inferencePool))
+	_ = ds.PoolSet(context.Background(), k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(inferencePool))
 	_ = ds.PodUpdateOrAddIfNotExist(context.Background(), pod1)
 	_ = ds.PodUpdateOrAddIfNotExist(context.Background(), pod2)
 

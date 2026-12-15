@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datalayer/k8sbind"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -98,7 +100,7 @@ func setupInitialNotificationSyncTest(t *testing.T) (context.Context, ctrl.Manag
 			{Plugin: src, Extractors: []fwkplugin.Plugin{extractor}},
 		},
 	}, logger))
-	require.NoError(t, runtime.Start(ctx, mgr))
+	require.NoError(t, runtime.Start(ctx, k8sbind.New(mgr)))
 	require.Error(t, runtime.CheckReady(), "notification runtime reported ready before manager startup")
 
 	return ctx, mgr, mgrClient, namespace, runtime, extractor
@@ -332,7 +334,7 @@ func TestRuntimeNotificationDispatch(t *testing.T) {
 			extractor, err := tc.setup(r)
 			require.NoError(t, err)
 
-			err = r.Start(setup.ctx, setup.mgr)
+			err = r.Start(setup.ctx, k8sbind.New(setup.mgr))
 			require.NoError(t, err)
 
 			initialCount := len(extractor.GetEvents())
@@ -365,7 +367,7 @@ func TestRuntimeNotificationWithRuntime(t *testing.T) {
 	}
 	require.NoError(t, r.Configure(cfg, logger))
 
-	require.NoError(t, r.Start(setup.ctx, setup.mgr))
+	require.NoError(t, r.Start(setup.ctx, k8sbind.New(setup.mgr)))
 
 	initialCount := len(extractor.GetEvents())
 	require.NoError(t, setup.mgrClient.Create(setup.ctx, pod))
@@ -393,7 +395,7 @@ func TestRuntimeNotificationDifferentGVKs(t *testing.T) {
 	}
 
 	require.NoError(t, r.Configure(cfg, logger))
-	require.NoError(t, r.Start(setup.ctx, setup.mgr))
+	require.NoError(t, r.Start(setup.ctx, k8sbind.New(setup.mgr)))
 
 	pod := newTestPod("test-pod-gvk", setup.namespace)
 	require.NoError(t, setup.mgrClient.Create(setup.ctx, pod))

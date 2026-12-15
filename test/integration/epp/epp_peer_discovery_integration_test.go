@@ -23,6 +23,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datalayer/k8sbind"
+
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -97,7 +99,7 @@ func TestIntegrationPeerPlugin(t *testing.T) {
 	runtime := datalayer.NewRuntime(0)
 	require.NoError(t, peerDisc.RegisterDependencies(runtime))
 	require.NoError(t, runtime.Configure(nil, logr.Discard()))
-	require.NoError(t, runtime.Start(ctx, mgr))
+	require.NoError(t, runtime.Start(ctx, k8sbind.New(mgr)))
 
 	store := statesync.NewMemoryPeerStore()
 	require.NoError(t, mgr.Add(runnable.NoLeaderElection(manager.RunnableFunc(func(ctx context.Context) error {

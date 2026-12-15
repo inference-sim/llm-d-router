@@ -28,6 +28,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datastore/k8sreader"
+
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/stretchr/testify/assert"
@@ -1268,7 +1270,7 @@ func TestDirector_HandleRequest(t *testing.T) {
 		_ = clientgoscheme.AddToScheme(scheme)
 		fakeClient := fake.NewClientBuilder().WithScheme(scheme).Build()
 
-		if err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(pool)); err != nil {
+		if err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(pool)); err != nil {
 			t.Fatalf("Error while setting inference pool: %v", err)
 		}
 
@@ -1512,7 +1514,7 @@ func TestGetRandomEndpoint(t *testing.T) {
 			t.Run(test.name, func(t *testing.T) {
 				endpointPool := poolutil.InferencePoolToEndpointPool(pool)
 				ds := datastore.NewDatastore(t.Context(), epf)
-				err := ds.PoolSet(t.Context(), fakeClient, endpointPool)
+				err := ds.PoolSet(t.Context(), k8sreader.Of(fakeClient), endpointPool)
 				if err != nil {
 					t.Errorf("unexpected error setting pool: %s", err)
 				}
@@ -2280,7 +2282,7 @@ func newSinglePodDirector(t *testing.T, scheduleResult *fwksched.SchedulingResul
 			},
 		},
 	}
-	if err := ds.PoolSet(ctx, fakeClient, poolutil.InferencePoolToEndpointPool(pool)); err != nil {
+	if err := ds.PoolSet(ctx, k8sreader.Of(fakeClient), poolutil.InferencePoolToEndpointPool(pool)); err != nil {
 		t.Fatalf("PoolSet: %v", err)
 	}
 	_ = ds.PodUpdateOrAddIfNotExist(ctx, &corev1.Pod{

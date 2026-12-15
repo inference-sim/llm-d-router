@@ -24,7 +24,6 @@ import (
 	"k8s.io/apiextensions-apiserver/pkg/apis/apiextensions"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	structuralschema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
-	"k8s.io/apiextensions-apiserver/pkg/apiserver/schema/defaulting"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8syaml "sigs.k8s.io/yaml"
 )
@@ -91,6 +90,6 @@ func (d crdDefaulter) apply(doc []byte) ([]byte, error) {
 	if !ok {
 		return doc, nil
 	}
-	defaulting.Default(obj, s)
+	applyDefaults(obj, s)
 	return k8syaml.Marshal(obj)
 }

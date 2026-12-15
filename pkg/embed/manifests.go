@@ -31,19 +31,18 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/serializer"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	giev1 "sigs.k8s.io/gateway-api-inference-extension/api/v1"
 	sigsyaml "sigs.k8s.io/yaml"
 
 	apixv1 "github.com/llm-d/llm-d-router/apix/v1"
 	"github.com/llm-d/llm-d-router/apix/v1alpha2"
+	"github.com/llm-d/llm-d-router/pkg/epp/reconcilers"
 )
 
 // newScheme registers every resource kind a router deployment's manifests can carry.
 func newScheme() *runtime.Scheme {
 	s := runtime.NewScheme()
-	utilruntime.Must(clientgoscheme.AddToScheme(s))
+	utilruntime.Must(corev1.AddToScheme(s))
 	utilruntime.Must(giev1.Install(s))
 	s.AddKnownTypes(schema.GroupVersion(apixv1.GroupVersion), &apixv1.InferenceObjective{}, &apixv1.InferenceObjectiveList{})
 	metav1.AddToGroupVersion(s, schema.GroupVersion(apixv1.GroupVersion))
@@ -65,8 +64,8 @@ type resources struct {
 	served map[schema.GroupVersionKind]bool
 }
 
-func (r *resources) objects() []client.Object {
-	out := make([]client.Object, 0, len(r.nodes)+len(r.pools)+len(r.objectives)+len(r.objectivesV1a2)+len(r.rewrites))
+func (r *resources) objects() []reconcilers.Object {
+	out := make([]reconcilers.Object, 0, len(r.nodes)+len(r.pools)+len(r.objectives)+len(r.objectivesV1a2)+len(r.rewrites))
 	for _, o := range r.nodes {
 		out = append(out, o)
 	}

@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/datastore/k8sreader"
+
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -193,7 +195,7 @@ func TestInferenceModelRewriteReconciler(t *testing.T) {
 					ds.ModelRewriteSet(r)
 				}
 				endpointPool := poolutil.InferencePoolToEndpointPool(poolForRewrite)
-				_ = ds.PoolSet(context.Background(), fakeClient, endpointPool)
+				_ = ds.PoolSet(context.Background(), k8sreader.Of(fakeClient), endpointPool)
 				reconciler := &InferenceModelRewriteReconciler{
 					Reader:    fakeClient,
 					Datastore: ds,
