@@ -193,7 +193,10 @@ const (
 )
 
 // engineSpecKeys are an engine mapping's series keys, in the order they are reported.
-var engineSpecKeys = []string{"queuedRequestsSpec", "runningRequestsSpec", "kvUsageSpec", "loraSpec", "cacheInfoSpec", "cacheBlockSizeSpec", "cacheNumBlocksSpec"}
+var engineSpecKeys = []string{
+	"queuedRequestsSpec", "deferredRequestsSpec", "runningRequestsSpec", "kvUsageSpec", "loraSpec",
+	"cacheInfoSpec", "cacheBlockSizeSpec", "cacheNumBlocksSpec", "cacheTotalTokensSpec", "cacheOffloadDetectionSpec",
+}
 
 // requirements are the facts of a configuration a host compares with what it produces. A
 // configuration that does not parse has none beyond its flags: the router's loader reports it.

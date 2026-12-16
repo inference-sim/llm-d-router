@@ -245,6 +245,33 @@ func TestCheckRunsFirstAndUnwrapped(t *testing.T) {
 	}
 }
 
+// The host can refuse a metric mapping only if Check sees its configured series.
+func TestCheckCanRefuseEngineMetricSpecs(t *testing.T) {
+	for _, key := range []string{"deferredRequestsSpec", "cacheTotalTokensSpec", "cacheOffloadDetectionSpec"} {
+		t.Run(key, func(t *testing.T) {
+			cfg := withConfig(`plugins:
+- type: core-metrics-extractor
+  parameters:
+    engineConfigs:
+    - name: vllm
+      ` + key + ": custom:unpublished\n")
+			refused := errors.New("unpublished metric")
+			cfg.Check = func(req contract.Requirements, _ contract.Pool) error {
+				if len(req.Extractors) != 1 || len(req.Extractors[0].Engines) != 1 {
+					t.Fatalf("expected one engine mapping, got %+v", req.Extractors)
+				}
+				if req.Extractors[0].Engines[0].Series[key] == "custom:unpublished" {
+					return refused
+				}
+				return nil
+			}
+			if _, err := build(t, cfg); !errors.Is(err, refused) {
+				t.Fatalf("expected host refusal for %s, got %v", key, err)
+			}
+		})
+	}
+}
+
 // TestRequirements: the facts of each configuration form a host checks, with the router's
 // defaults applied.
 func TestRequirements(t *testing.T) {
