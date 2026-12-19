@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/managedfields"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -188,7 +189,13 @@ func (r *Router) build(opts *runserver.Options, pool *datalayer.EndpointPool, gk
 	r.server.SetResponders(nil)
 
 	objs := res.objects()
-	r.kube = fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+	// The deduced type converter alone: the default list puts client-go's schema converter
+	// first, and building it parses the whole client-go OpenAPI schema (about 16 ms a run).
+	// The embedded client only creates, updates and deletes whole objects and never returns
+	// managed fields, so the converter that tracks them never shows in what it reads.
+	r.kube = fake.NewClientBuilder().WithScheme(scheme).
+		WithTypeConverters(managedfields.NewDeducedTypeConverter()).
+		WithObjects(objs...).Build()
 	r.pods = &controller.PodReconciler{Reader: r.kube, Datastore: emb.Datastore}
 	if opts.PoolName != "" {
 		return r.reconcileResources(gknn, res, objs)

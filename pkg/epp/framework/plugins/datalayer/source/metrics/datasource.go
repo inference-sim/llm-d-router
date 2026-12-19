@@ -29,7 +29,6 @@ import (
 	"sync/atomic"
 
 	"github.com/prometheus/common/expfmt"
-	"github.com/prometheus/common/model"
 
 	fwkplugin "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/plugin"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/datalayer/source/http"
@@ -144,7 +143,8 @@ func defaultDataSourceConfigParams() *metricsDatasourceParams {
 }
 
 func parseMetrics(data io.Reader) (PrometheusMetricMap, error) {
-	parser := expfmt.NewTextParser(model.LegacyValidation)
+	parser := textParsers.Get().(*expfmt.TextParser)
+	defer textParsers.Put(parser)
 	return parser.TextToMetricFamilies(data)
 }
 
@@ -213,6 +213,7 @@ type familyFilter struct {
 	families map[string]struct{}
 	all      bool
 	cache    *familyCache
+	whole    wholeCache
 	readers  sync.Pool
 	buffers  sync.Pool
 }
@@ -275,7 +276,7 @@ func (f *familyFilter) parse(data io.Reader) (PrometheusMetricMap, error) {
 	if f.cache == nil {
 		return parseMetrics(kept)
 	}
-	return f.cache.parse(kept.Bytes(), runs.finish(kept.Len()))
+	return f.whole.parse(kept.Bytes(), func() (PrometheusMetricMap, error) { return f.cache.parse(kept.Bytes(), runs.finish(kept.Len())) })
 }
 
 // keep reports whether a text-format line belongs to a listed family. A declared, unlisted

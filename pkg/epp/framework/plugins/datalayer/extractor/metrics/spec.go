@@ -103,7 +103,7 @@ func extractFamily(spec *Spec, families sourcemetrics.PrometheusMetricMap) (*dto
 
 	family, exists := families[spec.Name]
 	if !exists {
-		return nil, fmt.Errorf("metric family %q not found", spec.Name)
+		return nil, (*familyNotFound)(spec)
 	}
 
 	if len(family.GetMetric()) == 0 {
@@ -133,7 +133,7 @@ func (f rankFilter) matches(metric *dto.Metric) bool {
 	return !ok || v == f.value
 }
 
-func (spec *Spec) noMatchError(rank rankFilter) error {
+func (spec *Spec) formatNoMatch(rank rankFilter) error {
 	if rank.label != "" {
 		return fmt.Errorf(
 			"no matching metric found for %q with labels %v and excluded label values %v for %s=%q",

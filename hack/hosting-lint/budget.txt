@@ -18,5 +18,9 @@
 # of it, so that no routing logic has a second implementation.
 # +2 (899): the hosted precise-prefix producer refuses an unregistered KV-events engine type in
 # place, as New does outside a host (review of llm-d-router#33).
+# +11 (910), experiment branch exp/scrape-speed: the metrics scrape's hot path. extractFamily and
+# noMatchError return errors that format when read (lazy_errors.go); parseMetrics takes a
+# recycled text parser (textparsers.go); familyFilter.parse answers a repeated kept text from a
+# whole-text cache (wholecache.go). The upstream lines are the hooks; the code is in new files.
 upstream_base = 16d145f3078621f2ed4a7b795259be4692c58505
-max_changed_upstream_lines = 899
+max_changed_upstream_lines = 910
