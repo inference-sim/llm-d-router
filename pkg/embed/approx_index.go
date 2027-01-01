@@ -19,6 +19,7 @@ package embed
 import (
 	"cmp"
 
+	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requesthandling/admitter/prefixcacheaware"
 	approxprefixconstants "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requesthandling/dataproducer/approximateprefix/constants"
 	p2psourceconstants "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/requesthandling/dataproducer/p2psource/constants"
 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/filter/prefixcacheaffinity"
@@ -70,7 +71,7 @@ func prefixProducerOf(p pluginSpec, named map[string]pluginSpec) (string, bool) 
 	}
 	switch p.Type {
 	case prefix.PrefixCacheScorerPluginType, nohitlru.NoHitLRUType, prefixcacheaffinity.PluginType,
-		disagg.PrefixBasedPDDeciderPluginType, p2psourceconstants.P2PSourcePluginType:
+		disagg.PrefixBasedPDDeciderPluginType, p2psourceconstants.P2PSourcePluginType, prefixcacheaware.PluginType:
 		return own(p), true
 	case disagg.DisaggProfileHandlerType:
 		// The handler requires its prefill decider's key when the decider reads prefix match info,

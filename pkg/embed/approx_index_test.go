@@ -153,7 +153,7 @@ plugins:
 			if got := slices.ContainsFunc(ixs, func(ix contract.ApproxPrefixIndex) bool { return ix.Implicit }); got != tc.implicit {
 				t.Errorf("implicit index reported = %v, want %v", got, tc.implicit)
 			}
-			// p2p-source-producer is Alpha.
+
 			e := env{pd: strings.Contains(tc.cfg, "disagg-profile-handler"), spec: poolSpec{Flags: []string{"--allow-experimental-plugins"}}}
 			checkReportedApproxIndexes(t, tc.cfg, e)
 		})
@@ -191,8 +191,7 @@ func declares(plugins []pluginSpec, name string) bool {
 
 // prefixProducerOf knows every plugin type the hosting runs that requires prefix match info: each
 // audited type, built with its defaults, requires the default producer's match info exactly when
-// prefixProducerOf says so. A type whose factory needs parameters is skipped and logged; the
-// skipped types in this tree do not read prefix match info.
+// prefixProducerOf says so. Factories requiring parameters are skipped and logged.
 func TestPrefixProducerOfCoversTheAuditedTypes(t *testing.T) {
 	p := newKnobPool(t, "", env{})
 	handle := p.r.(*Router).emb.Handle

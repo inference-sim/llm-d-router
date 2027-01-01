@@ -419,7 +419,13 @@ func defaultRouter(t *testing.T, c replayCase) replayRouter {
 
 func TestPrefixCacheAwareAdmitterReplay(t *testing.T) {
 	hosted, reference := newPrefixAdmissionRouters(t)
-	hot := longPrompt(0, 512)
+	indexes := hosted.r.Requirements().ApproxPrefixIndexes
+	if len(indexes) != 1 || indexes[0].Name != defaultPrefixProducer || !indexes[0].Implicit || indexes[0].BlockTokens <= 0 {
+		t.Fatalf("expected one implicit default prefix index with a positive block size, got %+v", indexes)
+	}
+	const blocks = 8
+	blockSize := indexes[0].BlockTokens
+	hot := longPrompt(0, blocks*blockSize)
 	cold := slices.Clone(hot)
 	cold[0]++ // A different first token invalidates the entire prefix.
 
@@ -427,10 +433,10 @@ func TestPrefixCacheAwareAdmitterReplay(t *testing.T) {
 	_, pending := hosted.route(hot, true)
 	defer pending.ResponseBody([]byte("{}"), true)
 
-	if prefixAdmitted(t, hosted, reference, cold, 0) {
+	if prefixAdmitted(t, hosted, reference, cold, 0, blockSize) {
 		t.Error("cold prefix: expected rejection at the admission threshold")
 	}
-	if !prefixAdmitted(t, hosted, reference, hot, 8) {
+	if !prefixAdmitted(t, hosted, reference, hot, blocks, blockSize) {
 		t.Error("hot prefix: expected admission at the same threshold")
 	}
 }
@@ -439,8 +445,6 @@ func newPrefixAdmissionRouters(t *testing.T) (*refPool, replayRouter) {
 	t.Helper()
 	const config = configHeader + `plugins:
 - type: single-profile-handler
-- type: approx-prefix-cache-producer
-  parameters: {autoTune: false, blockSizeTokens: 64}
 - type: inflight-load-producer
 - type: concurrency-detector
   parameters: {maxConcurrency: 4, concurrencyMode: requests}
@@ -473,9 +477,8 @@ flowControl:
 
 // Only the reference admitter receives the expected block count. The hosted
 // router must derive the match from the prompt on its normal request path.
-func prefixAdmitted(t *testing.T, hosted *refPool, reference replayRouter, prompt []int, matchedBlocks int) bool {
+func prefixAdmitted(t *testing.T, hosted *refPool, reference replayRouter, prompt []int, matchedBlocks, blockSize int) bool {
 	t.Helper()
-	const blockSize = 64
 	state := replayState{model: "m", prompt: len(prompt), endpoints: []replayEndpoint{{name: "pod", reqs: 1}}}
 	req, eps := state.build(hosting.Now(reference.ctx), replayKeys{load: reference.keys.load})
 	req.Objectives.Priority = -2 // embedtest.Sheddable in testPool
