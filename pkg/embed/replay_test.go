@@ -42,6 +42,7 @@ import (
 	fwkrequest "github.com/llm-d/llm-d-router/pkg/epp/framework/common/request"
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
 	fwkplugin "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/plugin"
+	fwkrh "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/requesthandling"
 	fwksched "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/scheduling"
 	attrconcurrency "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/datalayer/attribute/concurrency"
 	attrprefix "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/datalayer/attribute/prefix"
@@ -360,6 +361,7 @@ type replayRouter struct {
 	sched  *scheduling.Scheduler
 	config *scheduling.SchedulerConfig
 	keys   replayKeys
+	handle fwkplugin.Handle
 }
 
 func (r replayRouter) schedule(s replayState) (*fwksched.SchedulingResult, error) {
@@ -377,7 +379,7 @@ func hostedRouter(t *testing.T, c replayCase, seed int64) replayRouter {
 	t.Cleanup(r.Stop)
 	emb := r.(*Router).emb
 	return replayRouter{ctx: r.(*Router).ctx, sched: scheduling.NewSchedulerWithConfig(emb.Config.SchedulerConfig),
-		config: emb.Config.SchedulerConfig, keys: keysOf(emb.Handle)}
+		config: emb.Config.SchedulerConfig, keys: keysOf(emb.Handle), handle: emb.Handle}
 }
 
 // defaultRouter is the router runner.Embed assembles from the same flags, configuration and pool
@@ -412,7 +414,90 @@ func defaultRouter(t *testing.T, c replayCase) replayRouter {
 		t.Fatalf("%s: default router: %v", c.name, err)
 	}
 	return replayRouter{ctx: ctx, sched: scheduling.NewSchedulerWithConfig(emb.Config.SchedulerConfig),
-		config: emb.Config.SchedulerConfig, keys: keysOf(emb.Handle)}
+		config: emb.Config.SchedulerConfig, keys: keysOf(emb.Handle), handle: emb.Handle}
+}
+
+func TestPrefixCacheAwareAdmitterReplay(t *testing.T) {
+	hosted, reference := newPrefixAdmissionRouters(t)
+	hot := longPrompt(0, 512)
+	cold := slices.Clone(hot)
+	cold[0]++ // A different first token invalidates the entire prefix.
+
+	// One in-flight request reaches the 25% threshold and seeds the approximate index.
+	_, pending := hosted.route(hot, true)
+	defer pending.ResponseBody([]byte("{}"), true)
+
+	if prefixAdmitted(t, hosted, reference, cold, 0) {
+		t.Error("cold prefix: expected rejection at the admission threshold")
+	}
+	if !prefixAdmitted(t, hosted, reference, hot, 8) {
+		t.Error("hot prefix: expected admission at the same threshold")
+	}
+}
+
+func newPrefixAdmissionRouters(t *testing.T) (*refPool, replayRouter) {
+	t.Helper()
+	const config = configHeader + `plugins:
+- type: single-profile-handler
+- type: approx-prefix-cache-producer
+  parameters: {autoTune: false, blockSizeTokens: 64}
+- type: inflight-load-producer
+- type: concurrency-detector
+  parameters: {maxConcurrency: 4, concurrencyMode: requests}
+- type: prefix-cache-aware-admitter
+  parameters: {saturationDetectorRef: concurrency-detector, shedThreshold: 0.25, minHitRatio: 0.75, shedStatusCode: 503}
+- type: max-score-picker
+schedulingProfiles:
+- name: default
+  plugins:
+  - pluginRef: max-score-picker
+flowControl:
+  saturationDetector: {pluginRef: concurrency-detector}
+`
+	cfg := poolConfig(config)
+	cfg.Flags = append(cfg.Flags, "--allow-experimental-plugins")
+	reference := defaultRouter(t, replayCase{name: t.Name(), cfg: cfg})
+	rt := embedtest.NewRuntime(1)
+	r, err := New(t.Context(), rt, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Stop)
+	if err := r.SetEndpoint(contract.Endpoint{Name: "pod", IP: "10.0.0.1", Port: 8000, Labels: map[string]string{"app": "vllm"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	hosted := &refPool{t: t, rt: rt, r: r, objective: embedtest.Sheddable}
+	hosted.settle()
+	return hosted, reference
+}
+
+// Only the reference admitter receives the expected block count. The hosted
+// router must derive the match from the prompt on its normal request path.
+func prefixAdmitted(t *testing.T, hosted *refPool, reference replayRouter, prompt []int, matchedBlocks int) bool {
+	t.Helper()
+	const blockSize = 64
+	state := replayState{model: "m", prompt: len(prompt), endpoints: []replayEndpoint{{name: "pod", reqs: 1}}}
+	req, eps := state.build(hosting.Now(reference.ctx), replayKeys{load: reference.keys.load})
+	req.Objectives.Priority = -2 // embedtest.Sheddable in testPool
+	for i, token := range prompt {
+		req.Body.Completions.Prompt.TokenIDs[0][i] = uint32(token) // also backs TokenizedRequest
+	}
+	for _, key := range reference.keys.prefix {
+		eps[0].Put(key, attrprefix.NewPrefixCacheMatchInfo(matchedBlocks, len(prompt)/blockSize, blockSize))
+	}
+
+	admitter := reference.handle.Plugin("prefix-cache-aware-admitter").(fwkrh.Admitter)
+	want := admitter.Admit(reference.ctx, req, eps)
+	_, _, got := hosted.tryRoute(prompt, false)
+	if want != nil {
+		_, msg := classify(want)
+		if got == nil || got.Kind != contract.Admission || got.Msg != msg {
+			t.Errorf("%d matching blocks: default denied (%v), hosted rejection = %+v", matchedBlocks, want, got)
+		}
+	} else if got != nil {
+		t.Errorf("%d matching blocks: default admitted, hosted rejection = %+v", matchedBlocks, got)
+	}
+	return got == nil
 }
 
 // pickerRule is what a profile's picker may return from its scored candidates.
