@@ -100,7 +100,8 @@ var audited = map[string]bool{
 	// the index backends a hosted runtime cannot run.
 	"precise-prefix-cache-producer": true,
 	// admission
-	"probabilistic-admitter": true,
+	"probabilistic-admitter":      true,
+	"prefix-cache-aware-admitter": true,
 	// its revision draw is the runtime's stream; it learns pods from the notifications
 	// Router.SetEndpoint delivers, and Router.checkPod refuses a pod it could not see (see
 	// podfeed.go). The host's assumption: one revision per set, no rollout simulated.

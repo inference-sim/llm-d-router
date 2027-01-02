@@ -54,9 +54,11 @@
 #   cross_plugin/redis: refused. cross_plugin/p2p: not audited.
 #   Not audited plugin types: attributes-producer (extractor/attribute), multicluster-metrics-extractor
 #     (extractor/metrics/multicluster.go), kv-events-source, weighted-fair-share-fairness-policy,
-#     peer-demand-holdback-policy, prefix-cache-aware-admitter, vllminference-parser, agent-identity,
+#     peer-demand-holdback-policy, vllminference-parser, agent-identity,
 #     agent-lineage, qos-contract, endpoint-health-filter, multicluster-rendezvous-filter,
 #     lora-residency-scorer (with its lorascore and residency packages, imported by it alone).
+#   prefixcacheaware.mergeDetectorDeps copies dependencies by key at configuration time.
+#     Required keys take precedence over optional ones regardless of map iteration order.
 #   Refused plugin types: latency-observer-producer-hub (latencyobserver), predicted-latency-producer,
 #     session-state-producer (sessionstate).
 #   scheduling/util/rendezvous (also reached by the audited disaggregated-set-rollout screener): Pick

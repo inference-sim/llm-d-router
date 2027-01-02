@@ -57,7 +57,8 @@ type refPool struct {
 	// text sends the prompt as text, its token IDs in decimal separated by spaces, which
 	// renderEngines renders back to the IDs. v1.1.0's token-producer does not render a
 	// token-ID completions prompt (tokenizer clientPromptTokenIDs).
-	text bool
+	text      bool
+	objective string // optional InferenceObjective for pool-mode requests
 }
 
 // newRefPool starts a router with the configuration cfg (the router's built-in default when
@@ -136,7 +137,7 @@ func (p *refPool) tryRoute(prompt []int, hold bool) (contract.Decision, contract
 	var fl contract.Flight
 	var rej *contract.Rejection
 	decided := false
-	p.r.Route(context.Background(), contract.Request{ID: fmt.Sprintf("req-%d", p.n), Path: "/v1/completions", Body: body},
+	p.r.Route(context.Background(), contract.Request{ID: fmt.Sprintf("req-%d", p.n), Path: "/v1/completions", Body: body, Objective: p.objective},
 		func(f contract.Flight, dd contract.Decision, rr *contract.Rejection) {
 			decided, fl, d, rej = true, f, dd, rr
 		})
