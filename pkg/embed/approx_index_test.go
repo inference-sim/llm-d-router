@@ -112,14 +112,14 @@ kind: EndpointPickerConfig
 plugins:
 - type: prefix-cache-affinity-filter
 `, true},
-		"admitter_default_producer": {`apiVersion: llm-d.ai/v1
+		"prefix-cache-aware-admitter naming no producer": {`apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
 plugins:
 - type: concurrency-detector
 - type: prefix-cache-aware-admitter
   parameters: {saturationDetectorRef: concurrency-detector, shedThreshold: 0.8, minHitRatio: 0.5}
 `, true},
-		"admitter_named_producer": {`apiVersion: llm-d.ai/v1
+		"prefix-cache-aware-admitter naming its own producer": {`apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
 plugins:
 - type: concurrency-detector
