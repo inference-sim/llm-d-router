@@ -112,6 +112,22 @@ kind: EndpointPickerConfig
 plugins:
 - type: prefix-cache-affinity-filter
 `, true},
+		"admitter_default_producer": {`apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+plugins:
+- type: concurrency-detector
+- type: prefix-cache-aware-admitter
+  parameters: {saturationDetectorRef: concurrency-detector, shedThreshold: 0.8, minHitRatio: 0.5}
+`, true},
+		"admitter_named_producer": {`apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+plugins:
+- type: concurrency-detector
+- type: approx-prefix-cache-producer
+  name: mine
+- type: prefix-cache-aware-admitter
+  parameters: {saturationDetectorRef: concurrency-detector, shedThreshold: 0.8, minHitRatio: 0.5, prefixMatchInfoProducerName: mine}
+`, false},
 		"disagg-profile-handler whose decider reads no prefix match info": {`apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
 plugins:
@@ -153,7 +169,7 @@ plugins:
 			if got := slices.ContainsFunc(ixs, func(ix contract.ApproxPrefixIndex) bool { return ix.Implicit }); got != tc.implicit {
 				t.Errorf("implicit index reported = %v, want %v", got, tc.implicit)
 			}
-
+			// p2p-source-producer and prefix-cache-aware-admitter are Alpha.
 			e := env{pd: strings.Contains(tc.cfg, "disagg-profile-handler"), spec: poolSpec{Flags: []string{"--allow-experimental-plugins"}}}
 			checkReportedApproxIndexes(t, tc.cfg, e)
 		})
